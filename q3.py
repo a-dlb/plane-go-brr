@@ -8,10 +8,13 @@ Created on Sun Nov 22 17:18:34 2026
 
 import numpy as np
 import matplotlib.pyplot as plt
+import os
 
 from data_reader import dataLab1
 from cmif import cmif
+from mmif import mmif
 from plot_style import getStyle
+from scipy.signal import find_peaks
 
 def getFRFMatrix(N, H_ijs):
     """
@@ -46,22 +49,84 @@ def getFRFMatrix(N, H_ijs):
     return H
 
 
-def plotCMIF(f, CMIF):
+def plotCMIF(f, CMIF, peaksCMIF):
     """
     Plots the CMIF and returns the figure
     """
     
     fig, ax = plt.subplots()
     
-    ax.semilogy(f, CMIF)
+    ax.semilogy(f, CMIF, color="tab:purple")
     ax.set_xlabel("Frequency $f$ (Hz)")
     ax.set_ylabel("CMIF amplitude |CMIF| (dB)")
     ax.set_box_aspect(1/3)
     ax.set_xlim(0, 200)
     
+    # dmin and dmax are the min and max decades
+    dmin, dmax = -6, 2
+    ax.set_ylim(10.0**dmin, 10.0**dmax)
+    
+    ax.scatter(f[peaksCMIF], CMIF[peaksCMIF], color="red", zorder=3)
+    
     return fig
 
-def main(outsToInclude):
+def plotMMIF(f, MMIF, troughsMMIF):
+    """
+    Plots the MMIF and returns the figure
+    """
+    
+    fig, ax = plt.subplots()
+    
+    ax.plot(f, MMIF, color="tab:cyan")
+    ax.set_xlabel("Frequency $f$ (Hz)")
+    ax.set_ylabel("MMIF")
+    ax.set_box_aspect(1/3)
+    ax.set_xlim(0, 200)
+    ax.set_ylim(0, 1)
+    
+    ax.scatter(f[troughsMMIF], MMIF[troughsMMIF], color="red", zorder=3)
+    
+    return fig
+
+def plotMIF(f, CMIF, MMIF, peaks_selected):
+    """
+    Plots the MMIF and the CMIF on a twin axis and returns the figure
+    """
+    
+    fig, ax = plt.subplots()
+    
+    # MMIF
+    ax.plot(f, MMIF, color="tab:cyan")
+    ax.set_xlabel("Frequency $f$ (Hz)")
+    ax.set_ylabel("MMIF")
+    ax.set_box_aspect(1/3)
+    ax.set_xlim(0, 200)
+    ax.set_ylim(0, 1)
+    
+    # dmin and dmax are the min and max decades in CMIF
+    dmin, dmax = -6, 2
+    
+    # Number of decades
+    n = dmax - dmin
+    
+    # Set MMIF to vary between 0 and 1 with n ticks so grid matches
+    ax.set_yticks(np.linspace(0, 1, n + 1))
+    
+    # CMIF
+    ax2 = ax.twinx()
+    ax2.semilogy(f, CMIF, color="tab:purple")
+    ax2.set_ylabel("CMIF amplitude |CMIF| (dB)")
+    ax2.grid(False)
+    ax2.set_ylim(top=1e2)
+    ax2.set_box_aspect(1/3)
+    ax2.set_ylim(10.0**dmin, 10.0**dmax)
+    
+    for fp in f[peaks_selected]:
+        ax.axvline(fp, color="red", ls="--")
+    
+    return fig
+
+def main(outsToInclude, verbose=True, export=False):
     """
     Plots the CMIF based on the output FRFs to include in the FRF matrix.
 
@@ -71,6 +136,10 @@ def main(outsToInclude):
         Which outputs to include in the FRF matrix, H.
         2, 3 or 4 (the corresponding accelerometer position is indicated
                    in the report).
+    verbose : bool
+        Whether or not to read the print()
+    export : bool
+        Whether or not to export the plots.
     """
     
     data = dataLab1()
@@ -86,14 +155,63 @@ def main(outsToInclude):
     N = len(f) # number of spectral lines
     
     H = getFRFMatrix(N, H_ijs)    
-    # Compute the CMIF 
+    
+    # Compute the CMIF and find the peaks
     CMIF = cmif(H)
     
-    # Plot the CMIF
+    # find_peaks gives the indices (and properties) of the peaks in a given array
+    # We plot log10(CMIF) so we search the peaks based on it
+    # .flatten() because CMIF is a column vector
+    # height = -4 ; visually, peaks are above 10^{-4}
+    # prominence ; detailed in the report 
+    peaksCMIF, _ = find_peaks(np.log10(CMIF.flatten()), height=-4, prominence=0.5)
+
+    # Remove the peaks corresponding to RBM
+    f_min = 10 # Hz
+    mask = f[peaksCMIF] >= f_min
+    peaksCMIF = peaksCMIF[mask]
+    
+    if verbose:
+        print(f"Number of peaks in CMIF : {len(peaksCMIF)}")
+        print(f"Corresponding frequencies (Hz) : \n {f[peaksCMIF]} \n")
+    
+    # Compute the MMIF and find the troughs
+    MMIF = mmif(H)
+    
+    # -MMIF because we find troughs using find_peaks
+    troughsMMIF, _ = find_peaks(-MMIF, prominence=0.6)
+    
+    # Remove the troughs corresponding to RBM
+    f_min = 10 # Hz
+    mask = f[troughsMMIF] >= f_min
+    troughsMMIF = troughsMMIF[mask]
+    
+    if verbose:
+        print(f"Number of troughs in MMIF : {len(troughsMMIF)}")
+        print(f"Corresponding frequencies (Hz) : \n {f[troughsMMIF]} \n")
+    
+    # Identify the common values
+    tol = 5e-1
+    peaks_selected = np.array([p for p in peaksCMIF
+                               if np.abs(f[troughsMMIF] - f[p]).min() <= tol])
+    
+    if verbose:
+        print(f"Number of commonly identified eigenfreqs : {len(peaks_selected)}")
+        print(f"Corresponding frequencies in CMIF (Hz) : \n {f[peaks_selected]} \n")
+    
+    # Plot the CMIF, MMIF and the superimposition of both
     with plt.rc_context(getStyle()):
         
-        fig = plotCMIF(f, CMIF)
-        plt.show()
+        fig1 = plotCMIF(f, CMIF, peaksCMIF)
+        fig2 = plotMMIF(f, MMIF, troughsMMIF)
+        fig3 = plotMIF(f, CMIF, MMIF, peaks_selected)
+        
+        os.makedirs("Graphs", exist_ok=True) # create the dir if not existing
+        fig1.savefig("Graphs/cmif.pdf", dpi=300, bbox_inches="tight")
+        fig2.savefig("Graphs/mmif.pdf", dpi=300, bbox_inches="tight")
+        fig3.savefig("Graphs/mif.pdf", dpi=300, bbox_inches="tight")
+
+    plt.show()
     
     return
 
@@ -101,6 +219,12 @@ def main(outsToInclude):
 if __name__ == "__main__":
     
     # Choose which outputs to include in the FRF matrix, H.
-    outsToInclude = [2, 3, 4]
+    outsToInclude = [2, 4]
     
-    main(outsToInclude)
+    # if the print() are to be read or not
+    verbose = True
+    
+    # and whether to export the plots or not
+    export = True
+    
+    main(outsToInclude, verbose, export)

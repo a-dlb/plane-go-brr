@@ -8,29 +8,28 @@ Created on Sat Nov 21 15:40:01 2026
 
 import numpy as np
 
-def cmif(FRF_matrix):
+def cmif(H):
     """
-    Computes the CMIF from the FRF matrix H(omega).
+    Computes the CMIF from the FRF matrix H(f).
 
     Parameters
     ----------
-    FRF_matrix : np.array
+    H : np.array
         Matrix of the FRFs, for N spectral lines (N x N_o x N_i)
 
     Returns
     -------
     np.array
-        CMIF matrix (N_i x N_i)
+        CMIF matrix (N x N_i x N_i)
     """
     
     # Dimensions of the FRF_matrix
-    N = FRF_matrix.shape[0]
-    N_o = FRF_matrix.shape[1]
-    N_i = FRF_matrix.shape[2]
-    
+    N = H.shape[0]
+    N_o = H.shape[1]
+    N_i = H.shape[2]
     
     # Returns the vector of the singular values for every f (N spectral lines)
-    S = np.linalg.svd(FRF_matrix, compute_uv=False) # (N, min(N_i, N_o))
+    S = np.linalg.svd(H, compute_uv=False) # (N, min(N_i, N_o))
     
     # Since np.linalg.svd returns the singular values as N vectors, 
     # we can compute the CMIF by computing the element-wise product of S by
