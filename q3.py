@@ -16,6 +16,7 @@ from cmif import cmif
 from mmif import mmif
 from plot_style import getStyle
 from peak_picking import peakPicking
+from modal_circle_fit import circleFit
 
 def getFRFMatrix(N, H_ijs):
     """
@@ -127,6 +128,28 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     
     return fig
 
+
+def plotCircle(f, H, circleFitData):
+    
+    fig, ax = plt.subplots()
+    
+    fitted_circle = circleFitData.fitted_circle
+    
+    lb_idx = circleFitData.lb_idx
+    ub_idx = circleFitData.ub_idx
+    seg = H[lb_idx:ub_idx,1]
+    
+    H_max_a = circleFitData.H_max_a
+    H_max_b = circleFitData.H_max_b
+    
+    ax.scatter(seg.real, seg.imag)
+    ax.plot(fitted_circle.real, fitted_circle.imag)
+    ax.scatter(H_max_a.real, H_max_a.imag, color="orange", s=100)
+    ax.scatter(H_max_b.real, H_max_b.imag, color="green", s=100)
+    ax.set_aspect(1)
+    
+    return fig
+
 def main(outsToInclude, verbose=True, plot=True, export=False):
     """
     Plots the CMIF based on the output FRFs to include in the FRF matrix.
@@ -214,18 +237,40 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
             fig2.savefig("Graphs/mmif.pdf", dpi=300, bbox_inches="tight")
             fig3.savefig("Graphs/mif.pdf", dpi=300, bbox_inches="tight")
 
-    plt.show()
+        plt.show()
     
     
     # Peak picking
     
     mode = 1
+    chosenFRF = 2
 
-    damp_ratio = peakPicking(f, H_all[2], mode, peaks_selected)
+    damp_ratio = peakPicking(f, H_all[chosenFRF], mode, peaks_selected)
     
     if verbose:
-        print(30 * "=" + "Peak-picking method" + 30 * "=" + "\n")
+        print(10 * "=" + " Peak-picking method " + 10 * "=" + "\n")
         print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
+
+
+    # Circle fitting
+    
+    mode = 1
+    chosenFRF = 2
+    
+    circleFitData = circleFit(f, H_all[chosenFRF], mode, peaks_selected)
+    damp_ratio = circleFitData.damp_ratio
+    
+    if verbose:
+        print(10 * "=" + " Circle-fit method " + 10 * "=" + "\n")
+        print(f"  damp_ratio = {(damp_ratio):.4f} % \n")
+    
+    if plot:
+        
+        with plt.rc_context(getStyle()):
+            
+            plotCircle(f, H_all[chosenFRF], circleFitData)
+            
+        plt.show()
     
     return
 
@@ -239,7 +284,7 @@ if __name__ == "__main__":
     verbose = True
     
     # if the graphs have to be plotted or not
-    plot = False
+    plot = True
     
     # and whether to export the plots or not
     export = True
