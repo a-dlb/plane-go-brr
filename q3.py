@@ -9,12 +9,13 @@ Created on Sun Nov 22 17:18:34 2026
 import numpy as np
 import matplotlib.pyplot as plt
 import os
+from scipy.signal import find_peaks
 
 from data_reader import dataLab1
 from cmif import cmif
 from mmif import mmif
 from plot_style import getStyle
-from scipy.signal import find_peaks
+from peak_picking import peakPicking
 
 def getFRFMatrix(N, H_ijs):
     """
@@ -126,7 +127,7 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     
     return fig
 
-def main(outsToInclude, verbose=True, export=False):
+def main(outsToInclude, verbose=True, plot=True, export=False):
     """
     Plots the CMIF based on the output FRFs to include in the FRF matrix.
 
@@ -200,18 +201,31 @@ def main(outsToInclude, verbose=True, export=False):
         print(f"Corresponding frequencies in CMIF (Hz) : \n {f[peaks_selected]} \n")
     
     # Plot the CMIF, MMIF and the superimposition of both
-    with plt.rc_context(getStyle()):
+    if plot:
         
-        fig1 = plotCMIF(f, CMIF, peaksCMIF)
-        fig2 = plotMMIF(f, MMIF, troughsMMIF)
-        fig3 = plotMIF(f, CMIF, MMIF, peaks_selected)
-        
-        os.makedirs("Graphs", exist_ok=True) # create the dir if not existing
-        fig1.savefig("Graphs/cmif.pdf", dpi=300, bbox_inches="tight")
-        fig2.savefig("Graphs/mmif.pdf", dpi=300, bbox_inches="tight")
-        fig3.savefig("Graphs/mif.pdf", dpi=300, bbox_inches="tight")
+        with plt.rc_context(getStyle()):
+            
+            fig1 = plotCMIF(f, CMIF, peaksCMIF)
+            fig2 = plotMMIF(f, MMIF, troughsMMIF)
+            fig3 = plotMIF(f, CMIF, MMIF, peaks_selected)
+            
+            os.makedirs("Graphs", exist_ok=True) # create the dir if not existing
+            fig1.savefig("Graphs/cmif.pdf", dpi=300, bbox_inches="tight")
+            fig2.savefig("Graphs/mmif.pdf", dpi=300, bbox_inches="tight")
+            fig3.savefig("Graphs/mif.pdf", dpi=300, bbox_inches="tight")
 
     plt.show()
+    
+    
+    # Peak picking
+    
+    mode = 1
+
+    damp_ratio = peakPicking(f, H_all[2], mode, peaks_selected)
+    
+    if verbose:
+        print(30 * "=" + "Peak-picking method" + 30 * "=" + "\n")
+        print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
     
     return
 
@@ -224,7 +238,10 @@ if __name__ == "__main__":
     # if the print() are to be read or not
     verbose = True
     
+    # if the graphs have to be plotted or not
+    plot = False
+    
     # and whether to export the plots or not
     export = True
     
-    main(outsToInclude, verbose, export)
+    main(outsToInclude, verbose, plot, export)
