@@ -38,3 +38,39 @@ Created on Tue Nov 24 11:07:49 2026
         H_max_a = H_max_a,
         H_max_b = H_max_b
         )
+    
+    
+    ###
+    
+    
+    fitted_p = np.zeros(len(seg), dtype=complex)
+    theta_p = np.zeros(len(seg))
+    
+    for k in range(len(seg)):
+        xp = seg[k].real
+        yp = seg[k].imag
+        theta_k = np.atan2(yp - yc, xp - xc)
+        idx_p = np.argmin(abs(theta - theta_k))
+        fitted_p[k] = fitted_circle[idx_p]
+        theta_p[k] = theta[idx_p]
+        
+    dT = np.zeros(len(seg) - 1)
+    
+    for k in range(len(dT)):
+        dT[k] = abs(theta_p[k+1] - theta_p[k])
+        
+    r_idx = np.argmax(dT) + 1
+    omega_r = (omega_seg[r_idx-1] + omega_seg[r_idx + 1])/2 # centered finite difference
+    seg_r = fitted_p[r_idx]
+    
+    # Compute the damping ratio estimates
+    omega_a = omega_seg[:r_idx]   
+    omega_b = omega_seg[r_idx+1:]
+    
+    dT_a = np.zeros(len(omega_a))
+    for k in range(len(dT_a)):
+        dT_a[k] = abs(theta_p[r_idx] - (theta_p[k] % (2 * np.pi))
+
+    dT_b = np.zeros(len(omega_b))
+    for k in range(len(dT_b)):
+        dT_b[k] = abs(theta_p[r_idx + k + 1] - theta_p[r_idx])

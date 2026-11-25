@@ -23,25 +23,26 @@ class CircleFitData:
         Damping ratio (%)
     fitted_circle : np.ndarray (complex)
         Points of the fitted circle in the complex plane
-    lb_idx, ub_idx : int
-        Bounds of the considered segment in H (spectral line numbers, from 0)
-    idx_a, idx_b : int
-        Half-power points in H (spectral line numbers, from 0)
+    seg : array (complex)
+        Considered segment of the FRF
+    seg_r : complex
+        Fitted value of the 
+        
+    
     """
     
-    fitted_circle: np.complex128
-    seg: np.complex128
-    seg_r: np.complex128
-    r_idx: int
-    lb_idx: int
-    ub_idx: int
+    c0: np.complex128
+    r: float
+    seg: np.array
+    fitted_r: np.complex128
     f_A: np.array
     f_B: np.array
     zeta: np.array
     zeta_mean: float
+    zeta_dev: float
 
     
-def circleFit(f, H, mode, peaks, nbPoints=50):
+def circleFit(f, H, mode, peaks, nbPoints=4):
     """
     Performs the circle fit method around a resonance.
 
@@ -72,9 +73,8 @@ def circleFit(f, H, mode, peaks, nbPoints=50):
     # Frequency to angular frequency conversion
     omega = f * HZ_TO_RADS
     
-    # Spectral line number of the considered resonance peak and corresponding H_max_k
+    # Spectral line number of the considered resonance peak
     peak_idx = peaks[mode-1]
-    H_max_k = H[peak_idx,1]
     
     # Bounds of the FRF segment around the resonance (spectral line numbers)
     lb_idx = max(0, peak_idx - nbPoints)
@@ -87,62 +87,90 @@ def circleFit(f, H, mode, peaks, nbPoints=50):
     omega_seg = omega[lb_idx:ub_idx]
     omega_k = omega[peak_idx]
     seg = seg / ((omega_seg) * 1j)
-    H_max_k = H_max_k / ((omega_k) * 1j)
     
     # Circle fitting by V. Pratt (see circle_fit doc.)
     H_points = np.array([[re, im] 
                          for re, im in zip(seg.real, seg.imag)]) # 2D array (re, im)
     xc, yc, r, _ = prattSVD(H_points)
     
-    theta = np.linspace(-np.pi, np.pi, 1000)
-    fitted_circle = (xc + r * np.cos(theta)) + (yc + r * np.sin(theta)) * 1j
+    ## Compute the angle from the center of the circle c0 to the experimental points
+    c0 = xc + 1j * yc
+    # Unwrap to avoid the discontinuites (atan2 gives values in ]π;π[)
+    # -> unwrap adds 2π at the discontinuities
+    theta_p = np.unwrap(np.arctan2(seg.imag - yc, seg.real - xc))
+    # Compute the corresponding points on the fitted circle (projection of the
+    # experimental points on the circle)
+    fitted_p = c0 + r * np.exp(1j * theta_p)
+        
+    ## Estimation of omega_r by Maia et al. (1997)
     
-    # Compute the angles between two successive points ∆\theta (dT)
-    dT = np.zeros(len(seg)-1)
+    # Compute the sweep angle between two sucessive points 
+    dT = np.abs(np.diff(theta_p))
     
-    for k in range(len(dT)):
-        c = abs(seg[k+1] - seg[k])
-        dT[k] = 2 * np.asin(c/(2 * r))
-
-    # Find the resonance frequency
-    r_idx = np.argmax(dT)
-    omega_r = (omega_seg[r_idx] + omega_seg[r_idx + 1])/2 # centered finite difference
-    dT_r = dT[r_idx]/2
-    theta_rbf = theta[np.argmin(np.abs(fitted_circle - seg[r_idx]))]
-    theta_r = np.argmin(np.abs(theta - (theta_rbf + dT_r)))
-    seg_r = fitted_circle[theta_r]
-
-    # Compute the damping ratio estimates
-    omega_a = omega_seg[:r_idx+1]
-    omega_b = omega_seg[r_idx:]
+    # From Maia et al. and Ewins, we know that the resonance
+    # is around the maximum sweep
+    k_max = int(np.argmax(dT))
     
-    dT_a = np.zeros(len(omega_a))
-    for k in range(len(dT_a)):
-        c = abs(seg[k] - seg_r)
-        dT_a[k] = 2 * np.asin(c/(2 * r))
-
-    dT_b = np.zeros(len(omega_b))
-    for k in range(len(dT_b)):
-        c = abs(seg[r_idx + k] - seg_r)
-        dT_b[k] = 2 * np.asin(c/(2 * r))
+    # We use Maia et al. (1997), Eqs. (4.165), (4.166), (4.167)
+    # to find omega_r (Newton's divided differences formula)
+    max_idx = [k_max - 1, k_max, k_max + 1, k_max + 2]
+    omega_i = [omega_seg[i] for i in max_idx]
     
+    theta_i = [theta_p[i] for i in max_idx]
+    
+    theta_01 = (theta_i[0] - theta_i[1]) / (omega_i[0] ** 2 - omega_i[1] ** 2)
+    theta_12 = (theta_i[1] - theta_i[2]) / (omega_i[1] ** 2 - omega_i[2] ** 2)
+    theta_23 = (theta_i[2] - theta_i[3]) / (omega_i[2] ** 2 - omega_i[3] ** 2)
+    theta_012 = (theta_01 - theta_12) / (omega_i[0] ** 2 - omega_i[2] ** 2)
+    theta_123 = (theta_12 - theta_23) / (omega_i[1] ** 2 - omega_i[3] ** 2)
+    theta_0123 = (theta_012 - theta_123) / (omega_i[0] ** 2 - omega_i[3] ** 2)
+    
+    omega_r = np.sqrt(1/3 * (omega_i[0] ** 2 + omega_i[1] ** 2 + omega_i[2] ** 2 - theta_012 / theta_0123))
+    
+    # Maia (4.165) gives the corresponding angle on the circle
+    theta_r = (theta_i[0] + (omega_r ** 2 - omega_i[0] ** 2) * theta_01
+               + (omega_r ** 2 - omega_i[0] ** 2) * (omega_r ** 2 - omega_i[1] ** 2)
+               * theta_012 
+               + (omega_r ** 2 - omega_i[0] ** 2) * (omega_r ** 2 - omega_i[1] ** 2)
+               * (omega_r ** 2 - omega_i[2] ** 2) * theta_0123)
+    
+    # We find the corresponding point on the fitted circle
+    fitted_r = c0 + r * np.exp(1j * theta_r)
+    
+    # Partition the experimental points into before and after resonance
+    idx_a = omega_seg <= omega_r
+    idx_b = omega_seg > omega_r
+    
+    theta_a = theta_p[idx_a]
+    theta_b = theta_p[idx_b]
+    
+    omega_a = omega_seg[idx_a]
+    omega_b = omega_seg[idx_b]
+    
+    # Find the sweep angle between experimental points and resonance
+    dT_a = np.abs(theta_a - theta_r)
+    dT_b = np.abs(theta_b - theta_r)
+    
+    # We make a grid of these points to compute the zeta with every pair
     Omega_a, Omega_b = np.meshgrid(omega_a, omega_b, indexing='ij')
     DT_a, DT_b = np.meshgrid(dT_a, dT_b, indexing='ij')
     
-    zeta = (Omega_b ** 2 - Omega_a ** 2)/(2 * omega_r * (Omega_a * np.tan(DT_a/2) + Omega_b * np.tan(DT_b/2)))
-    zeta_mean = np.mean(zeta)
+    # Zeta from Ewins (2000), (4.24a)
+    zeta = (Omega_b**2 - Omega_a**2) / (2 * omega_r * (Omega_a * np.tan(DT_a/2) + Omega_b * np.tan(DT_b/2)))
+    zeta_mean = np.median(zeta)
+    zeta_dev = np.std(zeta)
     
+    # We pack all the useful data for the main script into our dataclass
     circleFitData = CircleFitData(
-        fitted_circle=fitted_circle,
+        c0=c0,
+        r=r,
         seg=seg,
-        seg_r=seg_r,
-        r_idx=r_idx,
-        lb_idx=lb_idx,
-        ub_idx=ub_idx,
+        fitted_r=fitted_r,
         f_A=omega_a * RADS_TO_HZ,
         f_B=omega_b * RADS_TO_HZ,
         zeta=zeta,
-        zeta_mean=zeta_mean
+        zeta_mean=zeta_mean,
+        zeta_dev=zeta_dev
         )
     
     return circleFitData

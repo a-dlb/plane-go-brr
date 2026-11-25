@@ -60,7 +60,7 @@ def plotFRF(f, H_all, C_all):
     for k, color in zip((2, 3, 4), colors):
         H = H_all[k]
         C = C_all[k]
-        ax1.semilogy(f, abs(H[:,1]), color=color, label=f"Accelerometer {k}")
+        ax1.semilogy(f, abs(H[:,1]), color=color, label=f"Accelerometer {k}", marker='o', markersize=2)
         ax2.plot(f, abs(C[:,1]), color=color, label=f"Accelerometer {k}")
     
     ax1.set_xlim(0, 200)
@@ -154,18 +154,18 @@ def plotCircle(f, H, circleFitData):
     
     fig, ax = plt.subplots()
     
-    fitted_circle = circleFitData.fitted_circle
+    theta = np.linspace(0, 2 * np.pi, 1000)
+    c0 = circleFitData.c0
+    r = circleFitData.r
+    fitted_circle = c0 + r * np.exp(1j * theta)
     
     seg = circleFitData.seg
-    seg_r = circleFitData.seg_r
-    r_idx = circleFitData.r_idx
+    fitted_r = circleFitData.fitted_r
     
     ax.scatter(seg.real, seg.imag)
     ax.plot(fitted_circle.real, fitted_circle.imag)
     ax.set_aspect(1)
-    ax.scatter(seg_r.real, seg_r.imag, s=50, color="red")
-    ax.scatter(seg[r_idx].real, seg[r_idx].imag, s=50, color="green")
-    ax.scatter(seg[r_idx+1].real, seg[r_idx+1].imag, s=50, color="orange")
+    ax.scatter(fitted_r.real, fitted_r.imag, s=50, color="red")
     
     return fig
 
@@ -179,7 +179,7 @@ def plotZeta(circleFitData):
     F_A , F_B = np.meshgrid(f_A, f_B, indexing='ij')
     
     fig, ax = plt.subplots(subplot_kw={"projection": "3d"})
-    ax.plot_surface(F_A, F_B, zeta, cmap="Blues")
+    ax.plot_surface(F_B, F_A, zeta * 1e2, cmap="Blues")
     
     return fig
 
@@ -310,10 +310,14 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
     
     circleFitData = circleFit(f, H_all[chosenFRF], mode, peaks_selected)
     damp_ratio = circleFitData.zeta_mean
+    std_dev = circleFitData.zeta_dev
+    dev = std_dev/damp_ratio
+    
     
     if verbose:
         print(10 * "=" + " Circle-fit method " + 10 * "=" + "\n")
-        print(f"  damp_ratio = {(damp_ratio):.4f} % \n")
+        print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
+        print(f"  deviation = {(dev * 1e2):.2f} % \n")
     
     if plot:
         
