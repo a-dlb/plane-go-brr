@@ -10,7 +10,7 @@ from circle_fit import prattSVD
 from dataclasses import dataclass
 import numpy as np
 
-from constants import HZ_TO_RADS
+from constants import HZ_TO_RADS, RADS_TO_HZ
 
 @dataclass
 class CircleFitData:
@@ -29,17 +29,19 @@ class CircleFitData:
         Half-power points in H (spectral line numbers, from 0)
     """
     
-    damp_ratio: float
     fitted_circle: np.complex128
+    seg: np.complex128
+    seg_r: np.complex128
+    r_idx: int
     lb_idx: int
     ub_idx: int
-    f_a: float
-    f_b: float
-    H_max_a: np.complex128
-    H_max_b: np.complex128
+    f_A: np.array
+    f_B: np.array
+    zeta: np.array
+    zeta_mean: float
 
     
-def circleFit(f, H, mode, peaks, bandwidth=20):
+def circleFit(f, H, mode, peaks, nbPoints=50):
     """
     Performs the circle fit method around a resonance.
 
@@ -53,9 +55,9 @@ def circleFit(f, H, mode, peaks, bandwidth=20):
         The mode number at which the fitting is performed (starting from 1)
     peaks : np.array (int)
         The resonance peaks (spectral line numbers, from 0)
-    bandwidth : int, optional
-        The number of spectral lines to consider around the peak is computed
-        as N/bandwidth. Default is 100. 
+    nbPoints : int, optional
+        The number of points to consider on each side of the resonance peak. 
+        Default is 20. 
 
     Returns
     -------
@@ -64,63 +66,83 @@ def circleFit(f, H, mode, peaks, bandwidth=20):
         a CircleFitData dataclass for convenience.
     """
     
-    N = len(f) # number of spectral lines
+    # Number of spectral lines
+    N = len(f)
+    
+    # Frequency to angular frequency conversion
+    omega = f * HZ_TO_RADS
     
     # Spectral line number of the considered resonance peak and corresponding H_max_k
     peak_idx = peaks[mode-1]
     H_max_k = H[peak_idx,1]
     
     # Bounds of the FRF segment around the resonance (spectral line numbers)
-    delta_idx = int(N/bandwidth)
-    lb_idx = max(0, peak_idx - delta_idx)
-    ub_idx = min(N, peak_idx + delta_idx)
+    lb_idx = max(0, peak_idx - nbPoints)
+    ub_idx = min(N, peak_idx + nbPoints)
     
     # Segmentation of the FRF around the resonance
     seg = H[lb_idx:ub_idx, 1] # 1D array, complex
     
     # Build the mobility FRF
-    omega = f[lb_idx:ub_idx] * HZ_TO_RADS
-    omega_k = f[peak_idx] * HZ_TO_RADS
-    seg /= (omega) * 1j
-    H_max_k /= (omega_k) * 1j
+    omega_seg = omega[lb_idx:ub_idx]
+    omega_k = omega[peak_idx]
+    seg = seg / ((omega_seg) * 1j)
+    H_max_k = H_max_k / ((omega_k) * 1j)
     
     # Circle fitting by V. Pratt (see circle_fit doc.)
     H_points = np.array([[re, im] 
                          for re, im in zip(seg.real, seg.imag)]) # 2D array (re, im)
     xc, yc, r, _ = prattSVD(H_points)
     
-    
-    # Reconstruct the circle from its center coordinates (xc, yc) and radius (r)
     theta = np.linspace(-np.pi, np.pi, 1000)
     fitted_circle = (xc + r * np.cos(theta)) + (yc + r * np.sin(theta)) * 1j
     
-    # Find the point of the FRF corresponding to the peak on the fitted circle
-    idx_k = np.argmin(np.abs(fitted_circle - H_max_k))
-    H_max_k = fitted_circle[idx_k]
+    # Compute the angles between two successive points ∆\theta (dT)
+    dT = np.zeros(len(seg)-1)
+    
+    for k in range(len(dT)):
+        c = abs(seg[k+1] - seg[k])
+        dT[k] = 2 * np.asin(c/(2 * r))
 
-    # Find the 
-    c = xc + yc * 1j
-    H_max_a = c + (H_max_k - c) * -1j
-    H_max_b = c + (H_max_k - c) * 1j
+    # Find the resonance frequency
+    r_idx = np.argmax(dT)
+    omega_r = (omega_seg[r_idx] + omega_seg[r_idx + 1])/2 # centered finite difference
+    dT_r = dT[r_idx]/2
+    theta_rbf = theta[np.argmin(np.abs(fitted_circle - seg[r_idx]))]
+    theta_r = np.argmin(np.abs(theta - (theta_rbf + dT_r)))
+    seg_r = fitted_circle[theta_r]
 
-    idx_a = lb_idx + np.argmin(np.abs(H_max_a - seg))
-    idx_b = lb_idx + np.argmin(np.abs(H_max_b - seg))
+    # Compute the damping ratio estimates
+    omega_a = omega_seg[:r_idx+1]
+    omega_b = omega_seg[r_idx:]
+    
+    dT_a = np.zeros(len(omega_a))
+    for k in range(len(dT_a)):
+        c = abs(seg[k] - seg_r)
+        dT_a[k] = 2 * np.asin(c/(2 * r))
 
-    f_k = f[peak_idx]
-    f_a = f[idx_a]
-    f_b = f[idx_b]
-
-    damp_ratio = abs(f_b - f_a)/(2 * f_k) * 1e2 # %
+    dT_b = np.zeros(len(omega_b))
+    for k in range(len(dT_b)):
+        c = abs(seg[r_idx + k] - seg_r)
+        dT_b[k] = 2 * np.asin(c/(2 * r))
+    
+    Omega_a, Omega_b = np.meshgrid(omega_a, omega_b, indexing='ij')
+    DT_a, DT_b = np.meshgrid(dT_a, dT_b, indexing='ij')
+    
+    zeta = (Omega_b ** 2 - Omega_a ** 2)/(2 * omega_r * (Omega_a * np.tan(DT_a/2) + Omega_b * np.tan(DT_b/2)))
+    zeta_mean = np.mean(zeta)
     
     circleFitData = CircleFitData(
-        damp_ratio = damp_ratio,
-        fitted_circle = fitted_circle,
-        lb_idx = lb_idx,
-        ub_idx = ub_idx,
-        f_a = f_a,
-        f_b = f_b,
-        H_max_a = H_max_a,
-        H_max_b = H_max_b
+        fitted_circle=fitted_circle,
+        seg=seg,
+        seg_r=seg_r,
+        r_idx=r_idx,
+        lb_idx=lb_idx,
+        ub_idx=ub_idx,
+        f_A=omega_a * RADS_TO_HZ,
+        f_B=omega_b * RADS_TO_HZ,
+        zeta=zeta,
+        zeta_mean=zeta_mean
         )
     
     return circleFitData

@@ -11,14 +11,24 @@ from constants import HZ_TO_RADS
 
 def _getHalfPowerFreqs(f, H, peak_idx, H_half):
     
-    leftBelowHalf = np.flatnonzero(abs(H[:peak_idx,1]) <= H_half)
+    absH = abs(H[:,1])
+    
+    leftBelowHalf = np.flatnonzero(abs(H[:peak_idx+1,1]) <= H_half)
     rightBelowHalf = np.flatnonzero(abs(H[peak_idx:,1]) <= H_half)
     
-    left_idx = leftBelowHalf[-1]
-    right_idx = peak_idx + rightBelowHalf[0]
+    leftBelowIdx = leftBelowHalf[-1]
+    rightBelowIdx = peak_idx + rightBelowHalf[0]
     
-    omega_a = f[left_idx] * HZ_TO_RADS
-    omega_b = f[right_idx] * HZ_TO_RADS
+    leftAboveIdx = leftBelowIdx + 1
+    rightAboveIdx = rightBelowIdx - 1
+    
+    omega_a = np.interp(H_half,
+                        [absH[leftBelowIdx], absH[leftAboveIdx]],
+                        [f[leftBelowIdx], f[leftAboveIdx]]) * HZ_TO_RADS
+
+    omega_b = np.interp(H_half,
+                        [absH[rightBelowIdx], absH[rightAboveIdx]],
+                        [f[rightBelowIdx], f[rightAboveIdx]]) * HZ_TO_RADS
     
     return omega_a, omega_b
 

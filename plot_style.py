@@ -31,7 +31,7 @@ def getStyle(style="default"):
         "grid.linewidth": 1,
         "xtick.major.size": 10,
         "ytick.major.size": 10,
-        "legend.fontsize": 26,
+        "legend.fontsize": 18,
         "figure.constrained_layout.use": True,
         "lines.markersize": 5,
         "axes.grid": True,

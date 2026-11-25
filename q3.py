@@ -51,6 +51,27 @@ def getFRFMatrix(N, H_ijs):
     return H
 
 
+def plotFRF(f, H_all, C_all):
+    
+    fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
+    
+    colors = ["tab:purple", "tab:orange", "tab:cyan"]
+    
+    for k, color in zip((2, 3, 4), colors):
+        H = H_all[k]
+        C = C_all[k]
+        ax1.semilogy(f, abs(H[:,1]), color=color, label=f"Accelerometer {k}")
+        ax2.plot(f, abs(C[:,1]), color=color, label=f"Accelerometer {k}")
+    
+    ax1.set_xlim(0, 200)
+    ax1.legend()
+    
+    ax2.set_xlim(0, 200)
+    ax2.set_ylim(0,1)
+    
+    return
+
+
 def plotCMIF(f, CMIF, peaksCMIF):
     """
     Plots the CMIF and returns the figure
@@ -60,7 +81,7 @@ def plotCMIF(f, CMIF, peaksCMIF):
     
     ax.semilogy(f, CMIF, color="tab:purple")
     ax.set_xlabel("Frequency $f$ (Hz)")
-    ax.set_ylabel("CMIF amplitude |CMIF| (dB)")
+    ax.set_ylabel("CMIF amplitude |CMIF| (g/N)")
     ax.set_box_aspect(1/3)
     ax.set_xlim(0, 200)
     
@@ -117,7 +138,7 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     # CMIF
     ax2 = ax.twinx()
     ax2.semilogy(f, CMIF, color="tab:purple")
-    ax2.set_ylabel("CMIF amplitude |CMIF| (dB)")
+    ax2.set_ylabel("CMIF amplitude |CMIF| (g/N)")
     ax2.grid(False)
     ax2.set_ylim(top=1e2)
     ax2.set_box_aspect(1/3)
@@ -135,20 +156,33 @@ def plotCircle(f, H, circleFitData):
     
     fitted_circle = circleFitData.fitted_circle
     
-    lb_idx = circleFitData.lb_idx
-    ub_idx = circleFitData.ub_idx
-    seg = H[lb_idx:ub_idx,1]
-    
-    H_max_a = circleFitData.H_max_a
-    H_max_b = circleFitData.H_max_b
+    seg = circleFitData.seg
+    seg_r = circleFitData.seg_r
+    r_idx = circleFitData.r_idx
     
     ax.scatter(seg.real, seg.imag)
     ax.plot(fitted_circle.real, fitted_circle.imag)
-    ax.scatter(H_max_a.real, H_max_a.imag, color="orange", s=100)
-    ax.scatter(H_max_b.real, H_max_b.imag, color="green", s=100)
     ax.set_aspect(1)
+    ax.scatter(seg_r.real, seg_r.imag, s=50, color="red")
+    ax.scatter(seg[r_idx].real, seg[r_idx].imag, s=50, color="green")
+    ax.scatter(seg[r_idx+1].real, seg[r_idx+1].imag, s=50, color="orange")
     
     return fig
+
+
+def plotZeta(circleFitData):
+    
+    zeta = circleFitData.zeta
+    f_A = circleFitData.f_A
+    f_B = circleFitData.f_B
+    
+    F_A , F_B = np.meshgrid(f_A, f_B, indexing='ij')
+    
+    fig, ax = plt.subplots(subplot_kw={"projection": "3d"})
+    ax.plot_surface(F_A, F_B, zeta, cmap="Blues")
+    
+    return fig
+
 
 def main(outsToInclude, verbose=True, plot=True, export=False):
     """
@@ -166,17 +200,35 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
         Whether or not to export the plots.
     """
     
+    if export:
+        os.makedirs("Graphs", exist_ok=True) # create the export dir if not existing
+    
     data = dataLab1()
     
     # dict of all the H_ijs : "j: H_ij"
     # H_ij : Freq. (Hz), H_ij value (g/N)
     H_all = {j: data[f"H1_{j}"] for j in (2, 3, 4)}
     
+    # Same for the coherence function
+    C_all = {j: data[f"C1_{j}"] for j in (2, 3, 4)}
+    
     # FRF Matrix H(f)
     H_ijs = [H_all[j] for j in outsToInclude]
     
     f = H_ijs[0][:, 0].real # Hz
     N = len(f) # number of spectral lines
+    
+    # FRF and coherence plots
+    if plot:
+        
+        with plt.rc_context(getStyle()):
+            plotFRF(f, H_all, C_all)
+        
+        plt.show()
+        
+        if export:
+            plt.savefig("Graphs/FRF.pdf", dpi=300)
+            
     
     H = getFRFMatrix(N, H_ijs)    
     
@@ -232,7 +284,6 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
             fig2 = plotMMIF(f, MMIF, troughsMMIF)
             fig3 = plotMIF(f, CMIF, MMIF, peaks_selected)
             
-            os.makedirs("Graphs", exist_ok=True) # create the dir if not existing
             fig1.savefig("Graphs/cmif.pdf", dpi=300, bbox_inches="tight")
             fig2.savefig("Graphs/mmif.pdf", dpi=300, bbox_inches="tight")
             fig3.savefig("Graphs/mif.pdf", dpi=300, bbox_inches="tight")
@@ -258,7 +309,7 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
     chosenFRF = 2
     
     circleFitData = circleFit(f, H_all[chosenFRF], mode, peaks_selected)
-    damp_ratio = circleFitData.damp_ratio
+    damp_ratio = circleFitData.zeta_mean
     
     if verbose:
         print(10 * "=" + " Circle-fit method " + 10 * "=" + "\n")
@@ -267,8 +318,11 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
     if plot:
         
         with plt.rc_context(getStyle()):
-            
             plotCircle(f, H_all[chosenFRF], circleFitData)
+            plotZeta(circleFitData)
+        
+        if export:
+            plt.savefig("Graphs/CircleFit.pdf", dpi=300)
             
         plt.show()
     
@@ -287,6 +341,6 @@ if __name__ == "__main__":
     plot = True
     
     # and whether to export the plots or not
-    export = True
+    export = False
     
     main(outsToInclude, verbose, plot, export)

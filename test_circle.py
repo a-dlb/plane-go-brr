@@ -16,7 +16,7 @@ data = dataLab1()
 
 H_all = {j: data[f"H1_{j}"] for j in (2, 3, 4)}
 
-H = H_all[2]
+H = H_all[4]
 
 H_points = np.array([[re, im] for re, im in zip(H[:,1].real, H[:,1].imag)])
 
