@@ -19,8 +19,34 @@ def getStyle(style="default"):
         "font.family": "sans-serif", 
         "font.sans-serif": "Tahoma",
         "mathtext.fontset": "dejavuserif",
-        "xtick.labelsize": 20,  
-        "ytick.labelsize": 20,
+        "xtick.labelsize": 30,  
+        "ytick.labelsize": 30,
+        "xtick.major.pad": 20,
+        "ytick.major.pad": 20,
+        'font.size': 35,
+        "figure.figsize": (15, 12),
+        "lines.linewidth": 6,
+        "axes.labelpad": 15,
+        "savefig.format": 'pdf',
+        "grid.linewidth": 1,
+        "xtick.major.size": 10,
+        "ytick.major.size": 10,
+        "legend.fontsize": 26,
+        "figure.constrained_layout.use": True,
+        "lines.markersize": 20,
+        "axes.grid": True,
+        
+        }
+        
+    elif style == "Bode":
+        
+        style_dict = {
+            
+        "font.family": "sans-serif", 
+        "font.sans-serif": "Tahoma",
+        "mathtext.fontset": "dejavuserif",
+        "xtick.labelsize": 18,  
+        "ytick.labelsize": 18,
         "xtick.major.pad": 20,
         "ytick.major.pad": 20,
         'font.size': 25,
@@ -31,7 +57,7 @@ def getStyle(style="default"):
         "grid.linewidth": 1,
         "xtick.major.size": 10,
         "ytick.major.size": 10,
-        "legend.fontsize": 18,
+        "legend.fontsize": 15,
         "figure.constrained_layout.use": True,
         "lines.markersize": 5,
         "axes.grid": True,

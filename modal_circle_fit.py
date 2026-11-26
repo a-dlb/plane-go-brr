@@ -19,16 +19,23 @@ class CircleFitData:
 
     Attributes
     ----------
-    damp_ratio : float
-        Damping ratio (%)
-    fitted_circle : np.ndarray (complex)
-        Points of the fitted circle in the complex plane
-    seg : array (complex)
-        Considered segment of the FRF
-    seg_r : complex
-        Fitted value of the 
-        
-    
+    c0: complex
+        Center of the fitted circle in the complex plane
+    r: radius
+        Radius of the fitted circle
+    seg: array (complex)
+        Considered segment of the FRF around the resonance.
+    fitted_r: complex
+        Fitted point on the circle corresponding to the resonance 
+        in the complex plane
+    f_A, f_B : array (float)
+        Considered spectral lines under and above the resonance, respectively.
+    zeta: array (float)
+        Damping ratios for every (f_A, f_B) pair
+    zeta_mean: float
+        Mean value of the damping ratio over the zeta array
+    zeta_dev: float
+        Standard deviation over the zeta array
     """
     
     c0: np.complex128
@@ -42,7 +49,7 @@ class CircleFitData:
     zeta_dev: float
 
     
-def circleFit(f, H, mode, peaks, nbPoints=4):
+def circleFit(f, H, mode, peaks, nbPoints=10):
     """
     Performs the circle fit method around a resonance.
 
@@ -58,7 +65,7 @@ def circleFit(f, H, mode, peaks, nbPoints=4):
         The resonance peaks (spectral line numbers, from 0)
     nbPoints : int, optional
         The number of points to consider on each side of the resonance peak. 
-        Default is 20. 
+        Default is 10.
 
     Returns
     -------
@@ -85,7 +92,6 @@ def circleFit(f, H, mode, peaks, nbPoints=4):
     
     # Build the mobility FRF
     omega_seg = omega[lb_idx:ub_idx]
-    omega_k = omega[peak_idx]
     seg = seg / ((omega_seg) * 1j)
     
     # Circle fitting by V. Pratt (see circle_fit doc.)
@@ -98,9 +104,6 @@ def circleFit(f, H, mode, peaks, nbPoints=4):
     # Unwrap to avoid the discontinuites (atan2 gives values in ]π;π[)
     # -> unwrap adds 2π at the discontinuities
     theta_p = np.unwrap(np.arctan2(seg.imag - yc, seg.real - xc))
-    # Compute the corresponding points on the fitted circle (projection of the
-    # experimental points on the circle)
-    fitted_p = c0 + r * np.exp(1j * theta_p)
         
     ## Estimation of omega_r by Maia et al. (1997)
     
