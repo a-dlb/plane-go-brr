@@ -13,3 +13,5 @@
 .spyproject/config/workspace.ini
 /Graphs
 /__pycache__
+test_circle.py
+_old_circle_fit.py
