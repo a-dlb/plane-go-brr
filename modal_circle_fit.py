@@ -30,6 +30,8 @@ class CircleFitData:
         in the complex plane
     f_A, f_B : array (float)
         Considered spectral lines under and above the resonance, respectively.
+    f_R : float
+        Fitted resonance frequency.
     zeta: array (float)
         Damping ratios for every (f_A, f_B) pair
     zeta_mean: float
@@ -44,6 +46,7 @@ class CircleFitData:
     fitted_r: np.complex128
     f_A: np.array
     f_B: np.array
+    f_R: float
     zeta: np.array
     zeta_mean: float
     zeta_dev: float
@@ -84,13 +87,8 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     peak_idx = peaks[mode-1]
     
     # Bounds of the FRF segment around the resonance (spectral line numbers)
-    if nbPointsLU != None:
-        lb_idx = max(0, peak_idx - nbPointsLU[0])
-        ub_idx = min(N, peak_idx + nbPointsLU[1])
-        
-    else:
-        lb_idx = max(0, peak_idx - nbPoints)
-        ub_idx = min(N, peak_idx + nbPoints)
+    lb_idx = max(0, peak_idx - nbPoints)
+    ub_idx = min(N, peak_idx + nbPoints)
     
     
     # Segmentation of the FRF around the resonance
@@ -166,8 +164,12 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     
     # Zeta from Ewins (2000), (4.24a)
     zeta = (Omega_b**2 - Omega_a**2) / (2 * omega_r * (Omega_a * np.tan(DT_a/2) + Omega_b * np.tan(DT_b/2)))
-    zeta_mean = np.mean(zeta)
-    zeta_dev = np.std(zeta)
+    
+    # According to Maia, we only look at the values on the diagonal of the
+    # matched pairs (values that have approx. the same dT)
+    zeta_sym = np.diag(zeta[::-1, :])
+    zeta_mean = np.mean(zeta_sym)
+    zeta_dev = np.std(zeta_sym, ddof=1)
     
     # We pack all the useful data for the main script into our dataclass
     circleFitData = CircleFitData(
@@ -177,6 +179,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
         fitted_r=fitted_r,
         f_A=omega_a * RADS_TO_HZ,
         f_B=omega_b * RADS_TO_HZ,
+        f_R=omega_r * RADS_TO_HZ,
         zeta=zeta,
         zeta_mean=zeta_mean,
         zeta_dev=zeta_dev

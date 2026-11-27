@@ -148,14 +148,27 @@ def plotZeta(circleFitData):
     zeta = circleFitData.zeta
     f_A = circleFitData.f_A
     f_B = circleFitData.f_B
+    Z = zeta * 1e2 # %
     
     F_A , F_B = np.meshgrid(f_A, f_B, indexing='ij')
+    F_A_sym = np.diag(F_A[::-1, :])
+    F_B_sym = np.diag(F_B[::-1, :])
+    Z_sym   = np.diag(Z[::-1, :])
     
     fig, ax = plt.subplots(subplot_kw={"projection": "3d"})
-    ax.plot_surface(F_B, F_A, zeta * 1e2, cmap="Blues")
-    ax.set_xlabel("Frequency $f_B$ (Hz)", labelpad=60)
-    ax.set_ylabel("Frequency $f_A$ (Hz)", labelpad=60)
+    Z = zeta * 1e2
+    norm = plt.Normalize(0, 0.25)
+    ax.plot_surface(F_B, F_A, Z, cmap="plasma", norm=norm, alpha=0.7)
+    ax.plot(F_B_sym, F_A_sym, Z_sym, color="red", linewidth=2.5,
+            marker="o", markersize=5, zorder=10)
+    ax.scatter(F_B.ravel(), F_A.ravel(), Z.ravel(), color="blue", s=50)
+    ax.set_xlabel("Frequency $f_A$ (Hz)", labelpad=60)
+    ax.set_ylabel("Frequency $f_B$ (Hz)", labelpad=60)
     ax.set_zlabel("Damping ratio $\zeta$ (–)", labelpad=60)
+    ax.tick_params(axis="both", labelsize=25)
+    ax.tick_params(axis="z", labelsize=25)
+    ax.ticklabel_format(style="plain", useOffset=False)
+    ax.set_zlim(0, 0.25)
     
     return fig
 
