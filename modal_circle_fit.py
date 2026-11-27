@@ -49,7 +49,7 @@ class CircleFitData:
     zeta_dev: float
 
     
-def circleFit(f, H, mode, peaks, nbPoints=10):
+def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     """
     Performs the circle fit method around a resonance.
 
@@ -84,8 +84,14 @@ def circleFit(f, H, mode, peaks, nbPoints=10):
     peak_idx = peaks[mode-1]
     
     # Bounds of the FRF segment around the resonance (spectral line numbers)
-    lb_idx = max(0, peak_idx - nbPoints)
-    ub_idx = min(N, peak_idx + nbPoints)
+    if nbPointsLU != None:
+        lb_idx = max(0, peak_idx - nbPointsLU[0])
+        ub_idx = min(N, peak_idx + nbPointsLU[1])
+        
+    else:
+        lb_idx = max(0, peak_idx - nbPoints)
+        ub_idx = min(N, peak_idx + nbPoints)
+    
     
     # Segmentation of the FRF around the resonance
     seg = H[lb_idx:ub_idx, 1] # 1D array, complex
@@ -160,7 +166,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10):
     
     # Zeta from Ewins (2000), (4.24a)
     zeta = (Omega_b**2 - Omega_a**2) / (2 * omega_r * (Omega_a * np.tan(DT_a/2) + Omega_b * np.tan(DT_b/2)))
-    zeta_mean = np.median(zeta)
+    zeta_mean = np.mean(zeta)
     zeta_dev = np.std(zeta)
     
     # We pack all the useful data for the main script into our dataclass

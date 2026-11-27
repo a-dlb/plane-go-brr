@@ -13,7 +13,7 @@ def dataLab1():
     Simple helper to read the matlab file
     """
     
-    data = read_mat("data_Lab1.mat")
+    data = read_mat("Data/data_Lab1.mat")
     
     return data
 
@@ -22,6 +22,24 @@ def dataLab2():
     Simple helper to read the matlab file
     """
     
-    data = read_mat("data_Lab2.mat")
+    data = read_mat("Data/data_Lab2.mat")
+    
+    return data
+
+def dataFirstPeak(res=3200):
+    """
+    Same helper to read the matlab file
+        res = 800 or 3200 = nb of spectral lines between 0 and 20 Hz. 
+        Default is 3200.
+    """
+    
+    if res == 800:
+        data = read_mat("Data/data_FirstPeak_800.mat")
+        
+    elif res == 3200:
+        data = read_mat("Data/data_FirstPeak_3200.mat")
+        
+    else:
+        raise ValueError("res must be either 800 or 3200, not {res}")
     
     return data

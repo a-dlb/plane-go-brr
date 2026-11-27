@@ -59,7 +59,7 @@ def getStyle(style="default"):
         "ytick.major.size": 10,
         "legend.fontsize": 15,
         "figure.constrained_layout.use": True,
-        "lines.markersize": 5,
+        "lines.markersize": 2,
         "axes.grid": True,
         
         }
