@@ -21,8 +21,10 @@ class CircleFitData:
     ----------
     c0: complex
         Center of the fitted circle in the complex plane
-    r: radius
+    r: float
         Radius of the fitted circle
+    sigma: float
+        Residual error of the fitted circle
     seg: array (complex)
         Considered segment of the FRF around the resonance.
     fitted_r: complex
@@ -43,6 +45,7 @@ class CircleFitData:
     c0: np.complex128
     r: float
     seg: np.array
+    sigma: float
     fitted_r: np.complex128
     f_A: np.array
     f_B: np.array
@@ -101,7 +104,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     # Circle fitting by V. Pratt (see circle_fit doc.)
     H_points = np.array([[re, im] 
                          for re, im in zip(seg.real, seg.imag)]) # 2D array (re, im)
-    xc, yc, r, _ = prattSVD(H_points)
+    xc, yc, r, sigma = prattSVD(H_points)
     
     ## Compute the angle from the center of the circle c0 to the experimental points
     c0 = xc + 1j * yc
@@ -175,6 +178,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     circleFitData = CircleFitData(
         c0=c0,
         r=r,
+        sigma=sigma,
         seg=seg,
         fitted_r=fitted_r,
         f_A=omega_a * RADS_TO_HZ,

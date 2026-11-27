@@ -8,9 +8,10 @@ Created on Fri Nov 27 10:54:22 2026
 
 import numpy as np
 import matplotlib.pyplot as plt
+import os
 from scipy.signal import find_peaks
 from data_reader import dataFirstPeak, dataLab1
-from plotsQ3 import plotFRFFirstPeak, plotCircle, plotZeta
+from plotsQ2 import plotFRFFirstPeak, plotCircle, plotZeta
 from plot_style import getStyle
 from peak_picking import peakPicking
 from modal_circle_fit import circleFit
@@ -58,7 +59,7 @@ def main(verbose=True, plot=True, export=False):
     mode = 1
     
     # nb of points on each side of resonance for each res, in a dict
-    nb = [6, 6, 6]
+    nb = [4, 4, 4]
     nbPoints = {r: n for r, n in zip(res, nb)}
     
     for r in res:
