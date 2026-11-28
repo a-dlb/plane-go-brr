@@ -22,7 +22,8 @@ def dataLab2():
     Simple helper to read the matlab file
     """
     
-    data = read_mat("Data/data_Lab2.mat")
+    n_files = 75
+    data = [read_mat(f"Data/data_Lab2/DPsv{i:05d}.mat") for i in range(1, n_files + 1)]
     
     return data
 
