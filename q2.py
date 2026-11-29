@@ -77,7 +77,7 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
     # .flatten() because CMIF is a column vector
     # height = -4 ; visually, peaks are above 10^{-4}
     # prominence ; detailed in the report 
-    peaksCMIF, _ = find_peaks(np.log10(CMIF.flatten(), height=-4, prominence=0.5)
+    peaksCMIF, _ = find_peaks(np.log10(CMIF.flatten()), height=-4, prominence=0.5)
 
     # Remove the peaks corresponding to RBM
     f_min = 10 # Hz
@@ -184,6 +184,6 @@ if __name__ == "__main__":
     plot = True
     
     # and whether to export the plots or not
-    export = True
+    export = False
     
     main(outsToInclude, verbose, plot, export)
