@@ -10,17 +10,63 @@ import numpy as np
 from constants import HZ_TO_RADS, RADS_TO_HZ
 
 def Omega(k, omega, Delta_t):
+    """
+    Get the Ω_k(omega) from polyMAX.
+
+    Parameters
+    ----------
+    k : int or np.array (int)
+        Index corresponding to the model order.
+    omega : float or np.array (float)
+        Angular frequency.
+    Delta_t : float
+        Sampling period (s).
+
+    Returns
+    -------
+    np.complex128 or np.array (complex)
+        Ω_k(omega) from polyMAX (broadcast shape of k and omega)
+    """
+    
+    # Note: since k (1 x (p+1)) and omega (n_f x 1) in the polyMAX() fun.,
+    # broadcast shape = (n_f x (p+1))
     
     return np.exp(1j * k * omega * Delta_t)
 
 
 def weighting(r, omega, mode="uniform"):
-    # r : (N_o x 1), omega : (n_f x 1) -> (N_o x n_f)
+    """
+    Get the weighting functions from polyMAX.
+
+    Parameters
+    ----------
+    r : np.array (int)
+        Transfer function rows indices.
+    omega : np.array (float)
+        Angular frequency (size n_f).
+    mode : str
+        Weighting mode. Default is "uniform".
+
+    Returns
+    -------
+    np.array (float)
+        w_r(omega) from polyMAX (of size r.size x n_f)
+    """
+    
+    # r : (N_i x 1) (see polyMAX below), omega : (n_f x 1) -> (N_i x n_f)
     r = np.asarray(r)
-    omega = np.asarray(omega)
+    omega = np.asarray(omega)  
 
     if mode == "uniform":
         return np.ones((r.size, omega.size))
+    
+    # Note: this function is here to add different weighting modes to take into
+    # account the quality of the measurements at a given frequency.
+    # For example, one could use 1/\sqrt(variance(\hat{H}(f))), as described
+    # in the master thesis of Miguel Colomo Gonzalez from Chalmers University:
+    # "Influence of bolted items on the results and consistency of Modal
+    # Analysis".
+    # Unfortunately, I didn't have time to test :()
         
     else:
         raise ValueError(f"mode cannot be {mode}. Try uniform instead")
@@ -28,18 +74,35 @@ def weighting(r, omega, mode="uniform"):
 
 def polyMAX(f, H_mat, p, weighting_mode):
     """
-    H_mat (n_f x N_o x N_i)
-    f (n_f)
-    p model order
-    weighting_mode string
+    Perform the polyMAX method on a given set of measured FRFs, with a given
+    weighting mode, to obtain the associated poles and modal participation factors.
+
+    Parameters
+    ----------
+    f : np.array (float)
+        Spectral lines.
+    H_mat : np.array (3D, complex)
+        (n_f x N_o x N_i) array of the FRFs.
+    p : int
+        Model order.
+    weighting_mode : string
+        Weighting mode ("uniform"), see weighting() function.
+
+    Returns
+    -------
+    poles : np.array (complex)
+        The p * N_o poles of the system.
+    p_facts : np.array (complex)
+        The modal participation factors of size ((pN_o) x N_o).
     """
     
+    # We transpose the H_matrix because in this case N_i >> N_o
     n_f, N_o, N_i = np.shape(H_mat)
     H_mat = np.transpose(H_mat, (0, 2, 1)) # (n_f x N_i x N_o)
     
     # The software automatically avoided aliasing and took T = 8s
     # with N = 3200 points -> "f_span" = 400 Hz but only gives the
-    # results in [0, 200] Hz, so that Delta_t = 1/(2 * max(f))
+    # results in [0, 200] Hz, so that Delta_t = 1/(2 * max(f)) = T/N
     Delta_t = 1/(2*f[-1]) # s
     omega = f * HZ_TO_RADS
     ks = np.arange(0, p+1, 1)
@@ -74,6 +137,8 @@ def polyMAX(f, H_mat, p, weighting_mode):
     
     # Solve M alpha = 0 in a LS sense, and set alpha_p = I (N_o x N_o) to avoid 
     # the trivial solution alpha = 0
+    # (Guillaume et al., "A POLY-REFERENCE IMPLEMENTATION OF THE LEAST-SQUARES
+    # COMPLEX FREQUENCY-DOMAIN ESTIMATOR")
     n = p * N_o
     
     M11 = M[:n, :n] # (pN_o x pN_o)
@@ -95,41 +160,126 @@ def polyMAX(f, H_mat, p, weighting_mode):
         [-np.hstack(alpha_k[:p])],
         ]) # (pN_o x pN_o)
     
-    # Decompose C in eigvecs, eigvals (poles and modal participation factors)
+    # Decompose C in eigvecs, eigvals
     C_eigvals, C_eigvecs = np.linalg.eig(C)
     
-    # (72): poles are in the form e^(\lambda_i ∆t) ; we want the \lambda_i
-    poles = np.log(C_eigvals)/Delta_t
+    # Slide (72): poles are in the form e^(\lambda_i ∆t) ; we want the \lambda_i
+    poles = np.log(C_eigvals)/Delta_t # (pN_o)
+    
+    # Modal participation factors are the last N_o rows of C_eigvecs
+    # (since H is transposed here) (Peeters et al., 2004)
+    p_facts = C_eigvecs[-N_o:,:].T # (pN_o x N_o)
         
-    return poles, C_eigvecs
+    return poles, p_facts
 
 
 def stabDiag(f, H_mat, max_order, weighting_mode):
+    """
+    Call polyMAX for order from 2 to max_order (included), with step 2
+    and return the corresponding orders, poles, and modal participation factors.
+
+    Parameters
+    ----------
+    f : np.array (float)
+        Spectral lines.
+    H_mat : np.array (3D, complex)
+        (n_f x N_o x N_i) array of the FRFs.
+    max_order : int
+        Maximum order to consider.
+    weighting_mode : string
+        Weighting mode ("uniform"), see weighting() function.
+
+    Returns
+    -------
+    ps : np.array (int)
+        Considered model orders.
+    poles : list of np.array (complex)
+        The obtained poles for each model (each of size p * N_o).
+    p_facts : list of np.array (complex)
+        The obtained modal participation factors for each model
+        (each of size (p * N_o) x N_o).
+    """
     
     ps = np.arange(2, max_order + 1, 2)
     
     poles = []
+    p_facts = []
     for p in ps:
-        poles_p, _ = polyMAX(f, H_mat, p, weighting_mode)
+        poles_p, p_facts_p = polyMAX(f, H_mat, p, weighting_mode)
         poles.append(poles_p)
+        p_facts.append(p_facts_p)
 
-    return ps, poles
+    return ps, poles, p_facts
 
 
-def identifyModes(f, ps, poles, Delta_x, Delta_g):
+def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g):
+    """
+    Separate the spurious modes from the actual modes, given tolerances
+    Delta_x and Delta_g. The tolerances are applied sequentially, from the
+    lowest model order to the highest.
+
+    Parameters
+    ----------
+    f : np.array (float)
+        Spectral lines.
+    ps : np.array (int)
+        Considered model orders.
+    poles : list of np.array (complex)
+        The poles for each model (each of size p * N_o).
+    p_facts : list of np.array (complex)
+        The modal participation factors for each model
+        (each of size (p * N_o) x N_o).
+    Delta_x : float
+        Absolute tolerance on the frequency (Hz) to consider the mode stable,
+        from one model order to the one below.
+    Delta_g : float
+        Absolute tolerance on the frequency (Hz) to associate a stable pole to
+        an already identified mode: the pole is added to the mode whose current
+        mean frequency (over all the model orders gathered so far) is the
+        closest, if the distance is under Delta_g, and starts a new mode
+        otherwise.
+
+    Returns
+    -------
+    All the returned values only concern the modes with 10 < f_mean < 199 Hz,
+    sorted by increasing f_mean.
+
+    f_mean : np.array (float)
+        Array of all the ensemble means of the natural frequencies (for one mode,
+        averaging is done on all orders that show the mode).
+    f_std : np.array (float)
+        Array of all the ensemble standard deviations associated to f_mean.
+    zeta_mean : np.array (float)
+        Array of all the ensemble means of the damping ratios (for one mode,
+        averaging is done on all orders that show the mode) (in %)
+    zeta_std : np.array (float)
+        Array of all the ensemble standard deviations associated to zeta_mean (in %)
+    p_modes_sorted : list of list (complex)
+        The poles corresponding to the identified modes.
+    pf_modes_sorted : list of list of np.array (complex)
+        The modal participation factors associated to the identified modes
+        (one list per mode, each array of size N_o).
+    order_modes_sorted : list of list (int)
+        For each mode, the model orders where it appears.
+    """
     
     f_modes = []
     zeta_modes = []
+    p_modes = []
+    pf_modes = []
+    order_modes = []
     f_prev = np.array([])
 
     # Consider iteratively each order and the associated poles to determine
     # which ones are stable
-    for p, poles_p in zip(ps, poles):
+    for p, poles_p, p_facts_p in zip(ps, poles, p_facts):
         
-        # Poles are complex conjugate so we can only one pole for each pair, 
+        # Poles are complex conjugate so we can keep only one pole for each pair, 
         # since the amplitude and real parts are the same for both,
         # and that's all we need in the two following formulas.
-        poles_p = poles_p[poles_p.imag > 0]
+        m = poles_p.imag > 0
+        poles_p = poles_p[m]
+        p_facts_p = p_facts_p[m]
 
         # de Brincker & Ventura (5.13)
         f_k = abs(poles_p) * RADS_TO_HZ
@@ -140,6 +290,8 @@ def identifyModes(f, ps, poles, Delta_x, Delta_g):
         mask = zeta_k > 0
         f_k = f_k[mask]
         zeta_k = zeta_k[mask]
+        poles_p = poles_p[mask]
+        p_facts_p = p_facts_p[mask]
 
         # Identify the stable poles: stable if the neighbouring points abs. variation
         # is under set tolerance Delta_x (de Brincker & Ventura) (12.23)
@@ -165,27 +317,36 @@ def identifyModes(f, ps, poles, Delta_x, Delta_g):
         # f_modes (up to a tolerance Delta_g). If it's not, we start a new
         # mode with this value. If it is, we add the value to the existing
         # mode, and the mean and std. dev. are computed at the end.
-        for f, z in zip(f_k[stable], zeta_k[stable]):
+        for fi, z, po, pf in zip(f_k[stable], zeta_k[stable], poles_p[stable], p_facts_p[stable]):
             
             # We start a new mode if f_modes is empty
             if len(f_modes) == 0:
-                f_modes.append([f])
+                f_modes.append([fi])
                 zeta_modes.append([z])
+                p_modes.append([po])
+                pf_modes.append([pf])
+                order_modes.append([p])
             
             else:
                 centers = np.array([np.mean(g) for g in f_modes])
-                i = np.abs(centers - f).argmin()
+                i = np.abs(centers - fi).argmin()
                 
                 # New mode if the frequency is not close to one of the already 
                 # present frequencies
-                if np.abs(centers[i] - f) > Delta_g:
-                    f_modes.append([f])
+                if np.abs(centers[i] - fi) > Delta_g:
+                    f_modes.append([fi])
                     zeta_modes.append([z])
+                    p_modes.append([po])
+                    pf_modes.append([pf])
+                    order_modes.append([p])
                 
                 # Otherwise add the value to the existing mode
                 else:
-                    f_modes[i].append(f)
+                    f_modes[i].append(fi)
                     zeta_modes[i].append(z)
+                    p_modes[i].append(po)
+                    pf_modes[i].append(pf)
+                    order_modes[i].append(p)
 
         # Set the current f_k as the previous one and iterate
         f_prev = f_k
@@ -196,11 +357,238 @@ def identifyModes(f, ps, poles, Delta_x, Delta_g):
     zeta_mean = np.array([np.mean(g) for g in zeta_modes])
     zeta_std = np.array([np.std(g, ddof=1) for g in zeta_modes])
 
-    # Mask the RBM (< 10 Hz) and spurious > 200 Hz modes ("end-of-order" modes, Janssens et al.)
+    # Mask the RBM (< 10 Hz) and spurious > 199 Hz modes ("end-of-order" modes, Janssens et al.)
     mask = (f_mean > 10) & (f_mean < 199)
     
     # And sort based on f_mean increasing order
     idx_sort = np.argsort(f_mean[mask])
+    
+    # Apply the same mask on the poles and participation factors
+    idx_kept = np.where(mask)[0]
+
+    p_modes_sorted = []
+    pf_modes_sorted = []
+    order_modes_sorted = []
+    
+    # Sort the poles and participation factors
+    for i in idx_sort:
+        
+        original_index = idx_kept[i]
+        p_modes_sorted.append(p_modes[original_index])
+        pf_modes_sorted.append(pf_modes[original_index])
+        order_modes_sorted.append(order_modes[original_index])
 
     return (f_mean[mask][idx_sort], f_std[mask][idx_sort],
-            zeta_mean[mask][idx_sort] * 1e2, zeta_std[mask][idx_sort] * 1e2)
+            zeta_mean[mask][idx_sort] * 1e2, zeta_std[mask][idx_sort] * 1e2,
+            p_modes_sorted, pf_modes_sorted, order_modes_sorted)
+
+
+def chooseOrders(f_mean, p_modes, pf_modes, order_modes, mode="lowest"):
+    """
+    Choose, for each identified mode, the model order from which the pole and
+    the modal participation factors are taken.
+
+    Parameters
+    ----------
+    f_mean : np.array (float)
+        Array of the mean natural frequencies of the identified modes.
+    p_modes : list of list (complex)
+        The poles corresponding to the identified modes (one list per mode).
+    pf_modes : list of list of np.array (complex)
+        The modal participation factors associated to the identified modes
+        (one list per mode, each array of size N_o).
+    order_modes : list of list (int)
+        For each mode, the model orders where it appears.
+    mode : str, optional
+        Order selection mode. "lowest" selects the lowest order where each mode
+        appears. The default is "lowest".
+
+    Returns
+    -------
+    poles_chosen : list (complex)
+        The pole of each mode, at the chosen order.
+    pf_chosen : list of np.array (complex)
+        The modal participation factors of each mode (each array of size N_o),
+        at the chosen order.
+    orders_chosen : list (int)
+        The chosen model order for each mode.
+    """
+    
+    if mode == "lowest":
+        
+        poles_chosen = []
+        pf_chosen = []
+        orders_chosen = []
+        
+        for k in range(len(f_mean)):
+            orders_k = np.array(order_modes[k])
+            j = orders_k.argmin()
+        
+            poles_chosen.append(p_modes[k][j])
+            pf_chosen.append(pf_modes[k][j])
+            orders_chosen.append(orders_k[j])
+        
+    # Note: similarly to previously, I wanted to give myself the possibility
+    # to compare different selections modes, but unfortunately won't have
+    # time to do so.
+    
+    else:
+        raise ValueError(f"Mode can only be 'lowest', not '{mode}'")
+        
+    return poles_chosen, pf_chosen, orders_chosen
+
+
+def getModeShapes(f, H_mat, poles, ls):
+    """
+    Estimate the real mode shapes from the measured FRFs, using the LSFD
+    estimator in its accelerance form, given the poles and the modal participation 
+    factors from polyMAX.
+
+    Parameters
+    ----------
+    f : np.array (float)
+        Spectral lines (size n_f).
+    H_mat : np.array (3D, complex)
+        (n_f x N_o x N_i) array of the FRFs.
+    poles : list of complex
+        The pole of each identified mode (size N_m).
+    ls : list of np.array (complex)
+        The modal participation factors of each identified mode (N_m arrays of size N_o).
+
+    Returns
+    -------
+    Psi : np.array (float)
+        (N_i x N_m) array of the real mode shapes Psi(k).
+    Z : np.array (complex)
+        (N_i x N_m) array of the complex mode shapes z(k).
+    """
+    
+    # We want to estimate the mode shapes using the LSFD estimator,
+    # in the accelerance form (so we have + LR and - UR * omega^2) and
+    # in a least square sense.
+    # To do so, we want to put the system in the form Ax=b and solve with np.lstsq
+    # This function can perform the solve for b of dimensions (M, K) for every
+    # column of b (see doc.), so we can put the system in a matrix AX = B form 
+    # for efficiency.
+    
+    # First we recover the dimensions from the arguments.
+    n_f, N_o, N_i = H_mat.shape
+    N_m = len(poles)
+    
+    # And recover omega from f.
+    omega = f * HZ_TO_RADS
+    
+    # Then we broadcast the terms of the LSFD in 2D arrays to conveniently build
+    # the matrices A and B.
+    jw = 1j * omega[:, None] # (n_f x 1)
+    poles = np.asarray(poles)[None, :] # (1 x N_m)
+    ls = np.asarray(ls) # (N_m x N_o)
+    
+    # In the problem AX = B, we have X of size ((2 * N_m + 2 * N_o) x N_i), since
+    # we have N_m complex mode shapes v_i as column vectors of length N_i,
+    # and their complex conjugates of the same dimensions, thus (2 * N_m) x N_i.
+    # We also have LR and UR terms for each element of the FRF matrix, that is
+    # 2 * (N_o x N_i).
+    
+    # Thus, A must be of the shape of the coefficients of the unknowns, that is
+    # for each frequency: (N_o x (2 * N_m + 2 * N_o)), with N_o lines for each
+    # of the components of one l_i and the (2 * N_m + 2 * N_o) columns
+    # corresponding to the (2 * N_m + 2 * N_o) terms on one row of the unknowns.
+    # But we must consider the (n_f) frequencies, so we get the size of A:
+    # ((n_f * N_o) x (2 * N_m + 2 * N_o)).
+    A = np.zeros((n_f * N_o, 2 * N_m + 2 * N_o), dtype=complex)
+    
+    # And B must be compatible with A@X so B is of size ((n_f * N_o) x N_i).
+    # This is the experimental FRF matrix in the LSFD estimator!
+    B = np.zeros((n_f * N_o, N_i), dtype=complex)
+
+    # We can thus build these by stacking the "block rows" for each of the
+    # N_o. Each "block row" contains n_f rows, so the position of each block row
+    # is between s*n_f and (s+1) * n_f.
+    # Each column of the block row can then be filled with the corresponding
+    # multiplicative coefficients of the unknowns in the LSFD estimator.
+    for s in range(N_o):
+        
+        # The -omega^2 come from the accelerance form of the FRF.
+        A[s*n_f:(s+1)*n_f, :N_m] = -omega[:, None]**2 * ls[None, :, s] / (jw - poles) # v_i
+        
+        # We must recompute the conjugates since they aren't given as arguments. 
+        A[s*n_f:(s+1)*n_f, N_m:2*N_m] = -omega[:, None]**2 * np.conj(ls[None, :, s]) / (jw - np.conj(poles)) # v_i*
+        
+        # The LR coefficients are ones.
+        A[s*n_f:(s+1)*n_f, 2*N_m + s] = 1 # LR_s
+        
+        # The UR coefficients are -omega^2 (accelerance form again).
+        A[s*n_f:(s+1)*n_f, 2*N_m + N_o + s] = -omega**2 # UR_s
+        
+        # B is the experimental FRF matrix in the FRF estimator. By the way we
+        # built it to solve the problem, one "block row" is of dimensions n_f x N_i
+        # and we have N_o block rows (so the reshaping of the matrix for lstsq is
+        # correct since we have the n_f x N_o x N_i elements of the given matrix).
+        B[s*n_f:(s+1)*n_f, :] = H_mat[:, s, :] # (n_f, N_i)
+
+    # X is obtained, lstsq also gives the residuals, rank of A and singular values
+    # of a, that we pack in *_.
+    X, *_ = np.linalg.lstsq(A, B)
+    
+    # We recover the v_k from X (the N_m first rows, by construction).
+    V = X[:N_m, :].T # (N_i, N_m)
+    
+    # Residues A_rs(k) = v_r(k) l_s(k)
+    A_rsk = V[:, None, :] * ls.T[None, :, :] # (N_i x 1 x N_m) * (1 x N_o x N_m) -> (N_i x N_o x N_m)
+    
+    # Finally, from the residues, we want to recover the real mode shapes.
+    # We know that A_rs(k) = z_r(k) z_s(k)/rho_k. We can set rho_k = 1, and
+    # know from the course that: 
+    #    z_s(k) = sqrt(A_ss(k))
+    #    z_r(k) = A_rs(k)/z_s(k)
+    # With z(k) of length (N_i)  in our case, we can compute z_s(k) with a given
+    # A_ss(k), then recompute z_r(k).
+    # based on the above formula.
+    omega_0 = np.abs(poles[0, :])
+
+    # z(k) of length N_i, k = 1,...,N_m
+    Z = np.zeros((N_i, N_m), dtype=complex)
+    Z_scaled = np.zeros((N_i, N_m), dtype=complex)
+    
+    # Psi will be the real mode shapes
+    Psi = np.zeros((N_i, N_m))
+
+    for k in range(N_m):
+        
+        # Take A_rs for mode k
+        A_rs = A_rsk[:, :, k]
+        
+        # Take the reference s
+        # We unfortunately did not take exactly r = s in the lab.
+        # So we take s = 0, which corresponds to the first accelerometer,
+        # which is close enough (2.5cm) to the first excitation point at the tip of 
+        # the wing. This induces slight errors regarding the scale of the mode,
+        # but the shape is intact, so the analysis is conducted anyway.
+        s = 0
+
+        # Compute all the components of z(k)
+        Z[:,k] = A_rs[:, s] / np.sqrt(A_rs[s, s])
+
+        # Scale the eigenmodes to obtain equal real and imaginary parts
+        Z_scaled[:, k] = Z[:,k] / np.sqrt(2j * omega_0[k])
+
+        # As stated in Ewins §5.3.2.1: real modes might be rotated by a non-
+        # trivial phase angle applied equally to every element. Thus, we have
+        # a line on the Argand diagram (so the mode is real), but to extract it
+        # we need to rotate the obtained line. 
+        # To do so, realise that the z_i = r e^i(theta) -> z_i^2 = r^2 e^i2(theta):
+        # we take the square of the mode shape so that we only have half a line, 
+        # but by doing so we multiply the angle by 2. 
+        # We sum all the components to have a mean orientation of the points 
+        # (if they all are aligned, so if the mode is real, we should have
+        # them all point in the same direction, so regardless of the norm,
+        # the angle should be correct).
+        # Then, we take the angle of the obtained complex number.
+        phi = 0.5 * np.angle(np.sum(Z_scaled[:, k]**2))
+        
+        # Get the real mode shapes by taking the real part of the scaled
+        # and rotated complex mode shapes
+        Psi[:, k] = (Z_scaled[:, k] * np.exp(-1j * phi)).real
+
+    return Psi, Z

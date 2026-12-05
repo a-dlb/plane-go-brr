@@ -10,10 +10,11 @@ import numpy as np
 import os
 import matplotlib.pyplot as plt
 
-from polymax import stabDiag, identifyModes
+from polymax import stabDiag, identifyModes, chooseOrders, getModeShapes
 from plotsQ3 import plotStabDiag
 from data_reader import dataLab2
 from plot_style import getStyle
+from mode_shapes import plotModeShapes
 
 def main(verbose=True, plot=True, export=False):
     """
@@ -47,16 +48,17 @@ def main(verbose=True, plot=True, export=False):
     # Max order and weighting mode of PolyMAX
     # max_order has to be above the expected number of modes (Guillaume et al.)
     # Weighting mode is set to 1 everywhere (uniform) (course notes)
-    max_order = 40
+    max_order = 26
     weighting_mode = "uniform"
     
     # Get the poles associated to each of the model orders (ps)
-    ps, poles = stabDiag(f, H_mat, max_order, weighting_mode)
+    ps, poles, p_facts = stabDiag(f, H_mat, max_order, weighting_mode)
     
     # Identify the modes using a stability criterion from de Brincker & Ventura
     Delta_x = 0.01 # Hz (allowed difference between two neighbouring orders) (12.23, de Brincker & Ventura)
     Delta_g = 0.1 # Hz (distance between two points to be considered separate modes)
-    f_mean, f_std, zeta_mean, zeta_std = identifyModes(f, ps, poles, Delta_x, Delta_g)
+    f_mean, f_std, zeta_mean, zeta_std, p_modes, pf_modes, order_modes = identifyModes(
+    f, ps, poles, p_facts, Delta_x, Delta_g)
     
     if verbose:
         print(f"Found modes nb = {len(f_mean)}:")
@@ -85,14 +87,29 @@ def main(verbose=True, plot=True, export=False):
          
         plt.show()
         
+        
+    # Obtain the mode shapes
     
-    return data
+    # We chose the poles and l_i to consider
+    p_chosen, pf_chosen, orders_chosen = chooseOrders(f_mean, p_modes, pf_modes, order_modes)
+    
+    # And obtain the mode shapes
+    Psi, Z = getModeShapes(f, H_mat, p_chosen, pf_chosen)
+    
+    if plot:
+        figs = plotModeShapes(Psi, Z, p_chosen)
+
+        if export:
+            for i, fig in enumerate(figs, start=1):
+                fig.savefig(f"Graphs/mode_shapes_{i}.pdf", dpi=300)
+
+    return
 
 
 if __name__ == "__main__":
     
     verbose = True
     plot = True
-    export = False
+    export = True
     
-    data = main(verbose, plot, export)
+    main(verbose, plot, export)
