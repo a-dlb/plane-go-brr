@@ -6,6 +6,7 @@ Created on Sun Nov 22 17:01:46 2026
 @author: antoinedlbck
 """
 
+import numpy as np
 from pymatreader import read_mat
 
 def dataLab1():
@@ -42,5 +43,32 @@ def dataFirstPeak(res=3200):
         
     else:
         raise ValueError("res must be either 800 or 3200, not {res}")
+    
+    return data
+
+
+def dataNX(ver=0):
+    """
+    Yet another simple helper to read files, but it's the NX .csv this time
+       
+    Parameters
+    ----------
+    ver : int
+        The version of the NX model. ver=0 is the given model. The model
+        update(s) have ver>0.
+        Default is 0.
+        
+    Returns
+    -------
+    list of np.array
+        Array columns are [X Coord, Y Coord, Z Coord, X, Y, Z], one array
+        per mode (from 1 to 13), returned in a list.
+    """
+    
+    modes = np.arange(1, 14, 1, dtype=int)
+    
+    data = []
+    for k in modes:
+        data.append(np.loadtxt(f'Data/NX_{ver}/mode{k}.csv', delimiter=',', skiprows=1))
     
     return data

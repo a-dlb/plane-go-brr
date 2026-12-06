@@ -15,8 +15,9 @@ from plotsQ3 import plotStabDiag
 from data_reader import dataLab2
 from plot_style import getStyle
 from mode_shapes import plotModeShapes
+from geometry_points import getPoints, getDirections, exportPsi
 
-def main(verbose=True, plot=True, export=False):
+def main(verbose=True, plot=True, export=False, export_csv=False):
     """
     Values and plots for Q3
 
@@ -28,6 +29,8 @@ def main(verbose=True, plot=True, export=False):
         Whether or not to plot.
     export : bool
         Whether or not to export the plots.
+    export_csv : bool
+        Whether or not to export the psi modes in a .csv file (useful for MAC).
     """    
         
     if export:
@@ -102,6 +105,14 @@ def main(verbose=True, plot=True, export=False):
         if export:
             for i, fig in enumerate(figs, start=1):
                 fig.savefig(f"Graphs/mode_shapes_{i}.pdf", dpi=300)
+                
+    # Explicit the location of the points and the subsequent mode components
+    # for the MAC, and write them in a .csv
+    ins, outs = getPoints()
+    dirs = getDirections()
+    
+    if export_csv:
+        exportPsi(Psi, ins, dirs)
 
     return
 
@@ -109,7 +120,8 @@ def main(verbose=True, plot=True, export=False):
 if __name__ == "__main__":
     
     verbose = True
-    plot = True
-    export = True
+    plot = False
+    export = False
+    export_csv = False
     
-    main(verbose, plot, export)
+    main(verbose, plot, export, export_csv)

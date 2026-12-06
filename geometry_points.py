@@ -12,19 +12,20 @@ Created on Fri Dec  4 18:41:20 2026
 
 import numpy as np
 import matplotlib.pyplot as plt
+import os 
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from matplotlib.patches import Rectangle
 from matplotlib.lines import Line2D
 from itertools import product
 
 # Dimensions in m
-L_fus, w_fus, h_fus = 1.198, 0.10, 0.15 # fuselage along x, width along y, height along z
-wing_span, wing_chord, wing_t = 1.50, 0.10, 0.01
+L_fus, w_fus, h_fus = 1.200, 0.10, 0.15 # fuselage along x, width along y, height along z
+wing_span, wing_chord, wing_t = 1.50, 0.10, 1e-12
 nose_to_le = 0.35 # nose to wing leading edge
 eng_dx, eng_dy, eng_dz = 0.10, 0.05, 0.05 # engine brick
-pl_dx, pl_dy, pl_dz = 0.05, 0.002, 0.055 # engine-wing plate (thickness along y)
-pl_y0 = w_fus / 2 + 0.198 # plate distance from the centerline
-fin_dx, fin_dy, fin_t = 0.10, 0.20, 0.01 # rear wings and tail
+pl_dx, pl_dy, pl_dz = 0.05, 1e-12, 0.055 # engine-wing plate (thickness along y)
+pl_y0 = w_fus / 2 + 0.200 # plate distance from the centerline
+fin_dx, fin_dy, fin_t = 0.10, 0.20, 1e-12 # rear wings and tail
 
 x_le = L_fus - nose_to_le # wing leading edge
 x_wing0 = x_le - wing_chord # wing trailing edge
@@ -212,6 +213,47 @@ def plotViews(numbers=True):
         ax.legend(handles=legendHandles(), fontsize=7, loc='best')
         plt.tight_layout()
         plt.show()
+        
+# ---------------------------------------------------------------- Export
+def toFuselageFrame(p):
+    """Convert a point (x, y, z) from the script frame to the requested frame:
+    origin at the rear-bottom-middle of the fuselage, X towards the right wing,
+    Y from rear to front (longitudinal), Z upwards."""
+    x, y, z = p
+    return np.array([-y, x, z + h_fus / 2])
+
+def getPoints():
+    """Return (ins, outs), two arrays whose rows are [Index, X, Y, Z] in meters.
+    ins  : impact points 1 to 75 (inputs)
+    outs : accelerometers 1 to 3 (outputs)
+    """
+    ins = np.array([[i + 1, *toFuselageFrame(toGlobal(name, frac))]
+                    for i, (name, frac, _) in enumerate(impacts)])
+    outs = np.array([[i + 1, *toFuselageFrame(toGlobal(name, frac))]
+                     for i, (name, frac) in enumerate(accels)])
+    return ins, outs
+
+# Impact direction (script frame) -> unit vector in the fuselage frame
+# (X: right wing, Y: rear -> front, Z: up). A '-y' impact in the script
+# frame points towards +X, a '-x' impact towards -Y, etc.
+# Note: this is to change from the coordinate system we used in the lab
+# to the coordinate system in NX. 
+DIR_VEC = {'-z': (0, 0, -1), '+z': (0, 0, 1), '-y': (1, 0, 0), '-x': (0, -1, 0)}
+
+# We then can give then direction of each displacement depending on the impact direction
+# we made in the lab.
+def getDirections():
+    """Return an (75, 3) array: unit vector of the impact i in the fuselage frame."""
+    return np.array([DIR_VEC[d] for _, _, d in impacts], dtype=float)
+
+def exportPsi(Psi, ins, dirs, filename_prefix="Data/Exp_modes/exp_mode"):
+    """Export each real mode shape as a CSV [Index, X, Y, Z], one row per impact point."""
+    os.makedirs(os.path.dirname(filename_prefix), exist_ok=True)
+    for k in range(Psi.shape[1]):
+        xyz = Psi[:, k][:, None] * dirs   # (75, 3)
+        arr = np.column_stack((ins[:, 0], xyz))
+        np.savetxt(f"{filename_prefix}{k+1}.csv", arr, delimiter=',',
+                   header='Index,X,Y,Z', comments='')
 
 if __name__ == '__main__':
     plotStructure()
