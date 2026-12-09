@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 import os
 from scipy.signal import find_peaks
 from data_reader import dataFirstPeak, dataLab1
-from plotsQ2 import plotFRFFirstPeak, plotCircle, plotZeta
+from plotsQ2 import plotFRFFirstPeak, plotCircle, plotZeta, plotPeakPicking
 from plot_style import getStyle
 from peak_picking import peakPicking
 from modal_circle_fit import circleFit
@@ -50,7 +50,7 @@ def main(verbose=True, plot=True, export=False):
             fig = plotFRFFirstPeak(f, H, C, peaks)
         
         if export:
-            fig.savefig("Graphs/FRF.pdf", dpi=300)
+            fig.savefig("Graphs/FRF_peak1.pdf", dpi=300)
          
         plt.show()
     
@@ -65,7 +65,18 @@ def main(verbose=True, plot=True, export=False):
     for r in res:
         
         # Peak picking
-        damp_ratio = peakPicking(f[r], H[r], mode, peaks[r])
+        damp_ratio, f_a, f_b, H_half, H_max = peakPicking(f[r], H[r], mode, peaks[r])
+        
+        if plot:
+            
+            colors = ["tab:red", "tab:pink", "tab:purple"]
+            colors = {r: colors[i] for (i, r) in enumerate(res)}
+            
+            with plt.rc_context(getStyle()):
+                fig = plotPeakPicking(f[r], f_a, f_b, H[r], H_half, color=colors[r])
+                
+                if export:
+                    fig.savefig(f"Graphs/Peak_picking_res_{r}.pdf", dpi=300)
 
         # Resonance frequency
         peak_idx = peaks[r][0]
@@ -73,6 +84,9 @@ def main(verbose=True, plot=True, export=False):
         
         if verbose:
             print(10 * "=" + f" Peak-picking method (N={r}) " + 10 * "=" + "\n")
+            print(f"  f_a, f_b = {f_a:.5f}, {f_b:.5f} (Hz) \n")
+            print(f"  |H_max| = {H_max:.2f} (g/N) \n")
+            print(f"  |H_half| = {H_half:.2f} (g/N) \n")
             print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
             print(f"  f_R = {f_R_pp:.4f} (Hz) \n")
     
@@ -95,12 +109,12 @@ def main(verbose=True, plot=True, export=False):
         if plot:
             
             with plt.rc_context(getStyle()):
-                fig1 = plotCircle(f[r], H[r], circleFitData)
+                fig1 = plotCircle(f[r], H[r], circleFitData, color=colors[r])
                 fig2 = plotZeta(circleFitData)
             
             if export:
-                fig1.savefig("Graphs/CircleFit.pdf", dpi=300)
-                fig2.savefig("Graphs/Carpet.pdf", dpi=300)
+                fig1.savefig(f"Graphs/CircleFit_res_{r}.pdf", dpi=300)
+                fig2.savefig(f"Graphs/Carpet_res_{r}.pdf", bbox_inches="tight", pad_inches=1)
                 
             plt.show()
         
@@ -108,6 +122,11 @@ def main(verbose=True, plot=True, export=False):
 
 
 if __name__ == "__main__":
-    main()
+    
+    verbose = True
+    plot = True
+    export = True
+    
+    main(verbose, plot, export)
     
     

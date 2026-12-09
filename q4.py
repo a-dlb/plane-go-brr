@@ -25,10 +25,6 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
     
     data = dataNX(ver=0) # (X Coord, Y Coord, Z Coord) (mm) / (X, Y, Z) (-) relative displacement
     
-    X_coord = 0
-    Y_coord = 1
-    Z_coord = 2
-    
     NX_coords = data[0][:,:3]
     
     # We use cKDTree from scipy to find the closest neighbors to our experimental
@@ -116,7 +112,9 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
         if export:
             figAuto.savefig("Graphs/AutoMAC.pdf", dpi=300)
             fig.savefig("Graphs/MAC.pdf", dpi=300)
-    
+            
+        plt.show()
+        
     # We do the same with the modified NX model
     data1 = dataNX(ver=1)
     
@@ -152,7 +150,9 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
             fig1 = plotMAC(MAC1)
         
         if export:
-            fig1.savefig("Graphs/MAC_update.pdf", dpi=300)    
+            fig1.savefig("Graphs/MAC_update.pdf", dpi=300)
+            
+        plt.show()
     
         return
 

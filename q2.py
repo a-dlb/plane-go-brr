@@ -18,7 +18,8 @@ from plot_style import getStyle
 from peak_picking import peakPicking
 from getFRFMatrix import getFRFMatrix
 from modal_circle_fit import circleFit
-from plotsQ2 import plotFRF, plotCMIF, plotMMIF, plotMIF, plotCircle, plotZeta
+from plotsQ2 import (plotFRF, plotCMIF, plotMMIF, plotMIF, plotCircle, 
+                     plotZeta, plotImpact, plotPeakPicking)
 
 def main(outsToInclude, verbose=True, plot=True, export=False):
     """
@@ -58,14 +59,18 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
         
     H = getFRFMatrix(N, H_ijs)    
     
-    # FRF and coherence plots
+    # Impact, FRF and coherence plots
     if plot:
         
         with plt.rc_context(getStyle(style="Bode")):
             fig = plotFRF(f, H_all, C_all)
+        with plt.rc_context(getStyle()):
+            fig2, fig3 = plotImpact(data["X1"], data["G1_1"])
         
         if export:
             fig.savefig("Graphs/FRF.pdf", dpi=300)
+            fig2.savefig("Graphs/Impact.pdf", dpi=300)
+            fig3.savefig("Graphs/ImpactPSD.pdf", dpi=300)
          
         plt.show()
     
@@ -104,9 +109,9 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
         print(f"Corresponding frequencies (Hz) : \n {f[troughsMMIF]} \n")
     
     # Identify the common values
-    tol = 5e-1
-    peaks_selected = np.array([p for p in peaksCMIF
-                               if np.abs(f[troughsMMIF] - f[p]).min() <= tol])
+    tol = 1
+    peaks_selected = np.array([p for p in troughsMMIF
+                               if np.abs(f[peaksCMIF] - f[p]).min() <= tol])
     
     if verbose:
         print(f"Number of commonly identified eigenfreqs : {len(peaks_selected)}")
@@ -133,12 +138,20 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
     mode = 1
     chosenFRF = 2
 
-    damp_ratio = peakPicking(f, H_all[chosenFRF], mode, peaks_selected)
+    damp_ratio, f_a, f_b, H_half, H_max = peakPicking(f, H_all[chosenFRF], mode, peaks_selected)
     
     if verbose:
         print(10 * "=" + " Peak-picking method " + 10 * "=" + "\n")
         print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
 
+    if plot:
+        
+        with plt.rc_context(getStyle("Bode")):
+            colors = ["tab:purple", "tab:orange", "tab:cyan"]
+            fig = plotPeakPicking(f, f_a, f_b, H_all[chosenFRF], H_half, colors[chosenFRF])
+            
+            if export:
+                fig.savefig("Graphs/Peak_picking_def.pdf", dpi=300)
 
     # Circle fitting
     

@@ -9,6 +9,27 @@ Created on Fri Nov 27 10:55:00 2026
 import numpy as np
 import matplotlib.pyplot as plt
 
+def plotImpact(X_1, G_11):
+    """
+    Plots the impact force as a function of time and its PSD and returns the figures
+    """
+    fig, ax = plt.subplots()
+    
+    ax.plot(X_1[:,0], X_1[:,1], lw=5, marker="o", markersize=8, color="black")
+    ax.set_xlabel("Time $t$ (s)")
+    ax.set_ylabel("Force $F$ (N)")
+    ax.set_xlim(-0.01, 0.05)
+    
+    fig2, ax2 = plt.subplots()
+    
+    ax2.plot(G_11[:,0], G_11[:,1], lw=5, color="black")
+    ax2.set_xlabel("Frequency $f$ (Hz)")
+    ax2.set_ylabel("PSD $S(f)$ (N$^2$/Hz)")
+    ax2.set_xlim(0, 200)
+    
+    return fig, fig2
+
+
 def plotFRF(f, H_all, C_all):
     """
     Plots the FRF and returns the figure
@@ -53,7 +74,7 @@ def plotCMIF(f, CMIF, peaksCMIF):
     dmin, dmax = -6, 2
     ax.set_ylim(10.0**dmin, 10.0**dmax)
     
-    ax.scatter(f[peaksCMIF], CMIF[peaksCMIF], color="red", zorder=3)
+    ax.scatter(f[peaksCMIF], CMIF[peaksCMIF], color="red", s=20, zorder=3)
     
     return fig
 
@@ -68,10 +89,10 @@ def plotMMIF(f, MMIF, troughsMMIF):
     ax.set_xlabel("Frequency $f$ (Hz)")
     ax.set_ylabel("MMIF")
     ax.set_box_aspect(1/3)
-    ax.set_xlim(0, 200)
+    ax.set_xlim(0, 20)
     ax.set_ylim(0, 1)
     
-    ax.scatter(f[troughsMMIF], MMIF[troughsMMIF], color="red", zorder=3)
+    ax.scatter(f[troughsMMIF], MMIF[troughsMMIF], color="red", s=20, zorder=3)
     
     return fig
 
@@ -103,7 +124,7 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     # CMIF
     ax2 = ax.twinx()
     ax2.semilogy(f, CMIF, color="tab:purple")
-    ax2.set_ylabel("CMIF amplitude |CMIF| (g/N)")
+    ax2.set_ylabel("CMIF amplitude |CMIF| (g/N)", fontsize=20)
     ax2.grid(False)
     ax2.set_ylim(top=1e2)
     ax2.set_box_aspect(1/3)
@@ -115,10 +136,36 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     return fig
 
 
-def plotCircle(f, H, circleFitData):
+def plotPeakPicking(f, f_a, f_b, H, H_half, color="tab:blue"):
+    """
+    Plots the chosen FRF for the peak picking and the half power points
+    obtained by interpolation.
+    """
+        
+    fig, ax = plt.subplots()
+    
+    ax.plot(f, abs(H[:,1]), color=color, marker="o", markersize=10, lw=4)
+    ax.scatter(f_a, H_half, color="tab:red" if color=="tab:blue" else "tab:green"
+               , s=100, zorder=3)
+    ax.scatter(f_b, H_half, color="tab:red" if color=="tab:blue" else "tab:green"
+               , s=100, zorder=3)
+    ax.axvline(f_a, ls="--", color="tab:red" if color=="tab:blue" else "tab:green"
+               , lw=4)
+    ax.axvline(f_b, ls="--", color="tab:red" if color=="tab:blue" else "tab:green"
+               , lw=4)
+    
+    ax.set_xlim(17.75, 18.25)
+    ax.set_ylim(0, 15)
+    ax.set_ylabel("Amplitude $|H|$ (g/N)")
+    ax.set_xlabel("Frequency (Hz)")
+    
+    return fig
+
+
+def plotCircle(f, H, circleFitData, color="tab:blue"):
     """
     Plots the fitted circle, considered experimental points and 
-ie    identified resonance frequency, and returns the figure.
+    identified resonance frequency, and returns the figure.
     """
     
     fig, ax = plt.subplots()
@@ -131,11 +178,13 @@ ie    identified resonance frequency, and returns the figure.
     seg = circleFitData.seg
     fitted_r = circleFitData.fitted_r
     
-    ax.scatter(seg.real, seg.imag)
-    ax.plot(fitted_circle.real, fitted_circle.imag)
+    ax.scatter(seg.real, seg.imag, color=color)
+    ax.plot(fitted_circle.real, fitted_circle.imag, color=color)
     ax.set_aspect(1)
-    ax.scatter(fitted_r.real, fitted_r.imag, color="red", zorder=3)
-    ax.plot([0, fitted_r.real], [0, fitted_r.imag], color="red", ls="--")
+    ax.scatter(fitted_r.real, fitted_r.imag, color="red" if color=="tab:blue" else "tab:green"
+               , zorder=3)
+    ax.plot([0, fitted_r.real], [0, fitted_r.imag], color="red" if color=="tab:blue" else "tab:green"
+            , ls="--")
     
     return fig
 
@@ -155,16 +204,16 @@ def plotZeta(circleFitData):
     F_B_sym = np.diag(F_B[::-1, :])
     Z_sym   = np.diag(Z[::-1, :])
     
-    fig, ax = plt.subplots(subplot_kw={"projection": "3d"})
+    fig, ax = plt.subplots(subplot_kw={"projection": "3d"}, layout="none")
     Z = zeta * 1e2
     norm = plt.Normalize(0, 0.25)
     ax.plot_surface(F_B, F_A, Z, cmap="plasma", norm=norm, alpha=0.7)
     ax.plot(F_B_sym, F_A_sym, Z_sym, color="red", linewidth=2.5,
             marker="o", markersize=5, zorder=10)
     ax.scatter(F_B.ravel(), F_A.ravel(), Z.ravel(), color="blue", s=50)
-    ax.set_xlabel("Frequency $f_A$ (Hz)", labelpad=60)
-    ax.set_ylabel("Frequency $f_B$ (Hz)", labelpad=60)
-    ax.set_zlabel("Damping ratio $\zeta$ (–)", labelpad=60)
+    ax.set_xlabel("Frequency $f_B$ (Hz)", labelpad=50)
+    ax.set_ylabel("Frequency $f_A$ (Hz)", labelpad=50)
+    ax.set_zlabel("Damping ratio $\zeta$ (–)", labelpad=50)
     ax.tick_params(axis="both", labelsize=25)
     ax.tick_params(axis="z", labelsize=25)
     ax.ticklabel_format(style="plain", useOffset=False)
@@ -187,7 +236,7 @@ def plotFRFFirstPeak(f_dict, H_dict, C_dict, peaks):
         C = C_dict[r]
         f = f_dict[r]
         ax1.semilogy(f, abs(H[:,1]), color=color, label=rf"$N = {r}$", marker="o")
-        ax1.scatter(f[peaks[r]], abs(H[peaks[r], 1]), color="blue", zorder=5, s=20, marker='x')
+        ax1.scatter(f[peaks[r]], abs(H[peaks[r], 1]), color="blue", zorder=5, s=50, marker='x')
         ax2.plot(f, abs(C[:,1]), color=color, label=rf"$N = {r}$", marker="o")
     
     ax1.set_xlim(17, 19)

@@ -15,3 +15,5 @@
 /__pycache__
 test_circle.py
 _old_circle_fit.py
+geompts_before_offset.py
+test.py

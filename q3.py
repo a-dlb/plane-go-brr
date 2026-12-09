@@ -100,11 +100,14 @@ def main(verbose=True, plot=True, export=False, export_csv=False):
     Psi, Z = getModeShapes(f, H_mat, p_chosen, pf_chosen)
     
     if plot:
+        
         figs = plotModeShapes(Psi, Z, p_chosen)
 
         if export:
             for i, fig in enumerate(figs, start=1):
                 fig.savefig(f"Graphs/mode_shapes_{i}.pdf", dpi=300)
+        
+        plt.show()
                 
     # Explicit the location of the points and the subsequent mode components
     # for the MAC, and write them in a .csv
@@ -120,7 +123,7 @@ def main(verbose=True, plot=True, export=False, export_csv=False):
 if __name__ == "__main__":
     
     verbose = True
-    plot = False
+    plot = True
     export = False
     export_csv = False
     

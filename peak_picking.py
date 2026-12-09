@@ -7,7 +7,7 @@ Created on Mon Nov 23 11:48:41 2026
 """
 
 import numpy as np
-from constants import HZ_TO_RADS
+from constants import HZ_TO_RADS, RADS_TO_HZ
 
 def _getHalfPowerFreqs(f, H, peak_idx, H_half):
     
@@ -43,6 +43,8 @@ def peakPicking(f, H, mode, peaks):
     
     # Half power frequencies
     omega_a, omega_b = _getHalfPowerFreqs(f, H, peak_idx, H_half_k)
+    f_a = omega_a * RADS_TO_HZ
+    f_b = omega_b * RADS_TO_HZ
     
     # Frequency bandwidth
     delta_omega = omega_b - omega_a # rad/s
@@ -54,4 +56,4 @@ def peakPicking(f, H, mode, peaks):
     # Damping ratio
     damp_ratio = 1/(2 * Q) # -
     
-    return damp_ratio
+    return damp_ratio, f_a, f_b, H_half_k, abs(H_max_k)
