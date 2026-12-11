@@ -16,9 +16,9 @@ def getMAC(psi_x, psi_a):
     Parameters
     ----------
     psi_x : list of np.array
-        Experimental mode shapes, one 1D array (N_o) per mode.
+        Experimental mode shapes, one 1D array (N_i) per mode.
     psi_a : list of np.array
-        Analytical (NX) mode shapes, one 1D array (N_o) per mode.
+        Analytical (NX) mode shapes, one 1D array (N_i) per mode.
     
     Returns
     -------
@@ -30,7 +30,7 @@ def getMAC(psi_x, psi_a):
     psi_x = np.array(psi_x).T # (N_i, N_m)
     psi_a = np.array(psi_a).T # (N_i, N_m)
     
-    # Numerator = |psi_x.T psi_a| ** 2 = psi_x.T psi_a ** 2 -> matrix (N_m x N_m)
+    # Numerator = |psi_x.T psi_a| ** 2 = (psi_x.T psi_a) ** 2 -> matrix (N_m x N_m)
     num = np.dot(psi_x.T, psi_a) ** 2
     
     # Denom = (psi_x.T psi_x)(psi_a.T psi_a)
@@ -45,9 +45,12 @@ def getMAC(psi_x, psi_a):
 
 
 def plotMAC(MAC, typeMAC="normal"):
+    """
+    Plots the MAC matrix and return the figure
+    """    
     
     fig, ax = plt.subplots()
-    im = ax.imshow(MAC, cmap='Greys', vmin=0, vmax=1, origin='lower')
+    im = ax.imshow(MAC, cmap='Blues', vmin=0, vmax=1, origin='lower')
     
     if typeMAC == "auto":
         label = "AutoMAC"

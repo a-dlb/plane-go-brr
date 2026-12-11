@@ -6,6 +6,7 @@ Created on Sun Dec  6 16:07:32 2026
 @author: antoinedlbck
 """
 
+import os
 import numpy as np
 from scipy.spatial import cKDTree
 import matplotlib.pyplot as plt
@@ -15,8 +16,12 @@ from data_reader import dataNX
 from plot_style import getStyle
 from MAC import getMAC, plotMAC
 
-def main(verbose=True, plot=True, export=False, no_motor=False):
-
+def main(verbose=True, plot=True, export=False):
+    
+    # Make the export directory if necessary
+    if export:
+        os.makedirs("Graphs", exist_ok=True)
+        
     ins, outs = getPoints() # Node IDX / (X, Y, Z) (m)
     
     # Convert to (mm) since that's the NX units
@@ -41,7 +46,7 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
     
     
     # But the experimental model has multiple nodes for the motor, where NX only
-    # as one node at which the motor mass is lumped. Therefore, we choose to 
+    # has one node at which the motor mass is lumped. Therefore, we choose to 
     # associate the 9 nodes of each motor to the corresponding node in the FEM
     # where the mass is lumped.
     # On the FEM: left motor node index = 32361 ; right motor node index = 32229
@@ -83,16 +88,6 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
     # Directions of the impacts in the CSYS of this file (that is the NX CSYS)
     dirs = getDirections() # (N_o x 3) = (75 x 3) (3 for X, Y, Z)
     
-    if no_motor:
-        # Rows of the impact points we keep (motor points removed)
-        motor_idx = np.concatenate((left_motor_idx, right_motor_idx))
-        keep = np.ones(len(dirs), dtype=bool)
-        keep[motor_idx] = False
-    
-        exp_modes = [m[keep] for m in exp_modes] # (66 x 3) each
-        NX_modes = [m[keep] for m in NX_modes] # (66 x 3) each
-        dirs = dirs[keep] # (66 x 3)
-    
     # The mask is True where dirs is not 0, that is in the hitting direction
     mask = dirs != 0
     
@@ -133,7 +128,6 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
     dist1, idx1 = tree1.query(ins[:, 1:4])
     
     # Now we wanna recover the corresponding NX mode shapes
-    N_m = 13
     NX_modes1 = []
     
     for k in range(N_m):
@@ -154,13 +148,12 @@ def main(verbose=True, plot=True, export=False, no_motor=False):
             
         plt.show()
     
-        return
+    return
 
 if __name__ == "__main__":
     
     verbose = True
     plot = True
-    export = True
-    no_motor = False
+    export = False
     
-    main(verbose, plot, export, no_motor)
+    main(verbose, plot, export)

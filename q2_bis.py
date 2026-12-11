@@ -59,7 +59,7 @@ def main(verbose=True, plot=True, export=False):
     mode = 1
     
     # nb of points on each side of resonance for each res, in a dict
-    nb = [4, 4, 4]
+    nb = [4,4,4]
     nbPoints = {r: n for r, n in zip(res, nb)}
     
     for r in res:
@@ -102,7 +102,7 @@ def main(verbose=True, plot=True, export=False):
         if verbose:
             print(10 * "=" + f" Circle-fit method (N={r}) " + 10 * "=" + "\n")
             print(f"  damp_ratio = {(damp_ratio * 1e2):.4f} % \n")
-            print(f"  std_dev = {(std_dev * 1e2):4f} % \n")
+            print(f"  std_dev = {(std_dev * 1e2):.4f} % \n")
             print(f"  deviation = {(dev * 1e2):.2f} % of zeta \n")
             print(f"  f_R = {f_R_cf:.4f} (Hz) \n")
         
@@ -125,7 +125,7 @@ if __name__ == "__main__":
     
     verbose = True
     plot = True
-    export = True
+    export = False
     
     main(verbose, plot, export)
     

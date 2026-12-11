@@ -13,6 +13,9 @@ from itertools import cycle
 from constants import RADS_TO_HZ
 
 def plotStabDiag(f, ps, poles, Hs, f_modes, f_window=None):
+    """
+    Plots the stabilization diagram and returns the figure
+    """
     
     if f_window is not None:
         fig, ax = plt.subplots(figsize=(10,10))
@@ -23,7 +26,7 @@ def plotStabDiag(f, ps, poles, Hs, f_modes, f_window=None):
     
     for p, poles_p in zip(ps, poles):
         
-        # Poles are complex conjugate so we can only one pole for each pair, 
+        # Poles are complex conjugate so we can keep only one pole for each pair, 
         # since the amplitude and real parts are the same for both,
         # and that's all we need in the two following formulas.
         poles_p = poles_p[poles_p.imag > 0]
@@ -60,7 +63,5 @@ def plotStabDiag(f, ps, poles, Hs, f_modes, f_window=None):
     
     for f in f_modes:
         ax.axvline(f, ls="--", color="red")
-
-    ax2.legend()
     
     return fig

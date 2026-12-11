@@ -10,9 +10,9 @@ Created on Fri Dec  4 19:30:50 2026
 
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib import cm, colors
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+from matplotlib import cm, colors, colormaps
 
 from geometry_points import elements, impacts, toGlobal, bounds
 
@@ -21,31 +21,34 @@ from geometry_points import elements, impacts, toGlobal, bounds
 # ----------------------------------------------------------------------------
 AXIS = {'x': 0, 'y': 1, 'z': 2}
 DEFAULT_VIEW = (25, -50)    # cavalier view (elevation, azimuth), in degrees
-FRONT_VIEW = (10, -10)      # front view, slightly from above (elevation, azimuth)
 
 # Impact directions whose engine faces get a diagonal: sides ('-y') and bottom ('+z').
 # The front face ('-x') is left out.
 ENGINE_DIAG_DIRECTIONS = ('-y', '+z')
 
-A4 = (8.27, 11.69)          # portrait A4, in inches
-MODES_PER_FIG = 3           # modes per figure (one row per mode: cavalier, front, Argand)
-BOX_ZOOM = 1.3              # zoom of the 3D boxes inside their cell (larger = less white space,
-                            # too large and neighbouring drawings start to overlap)
+FIG_SIZE = (4.0, 2.0)       # one mode: width, height in inches (2:1, fits a 2 x 4 grid)
+CAV_RECT = [0.0, 0.0, 0.68, 1.0]        # cavalier axes, in figure fractions
+ARG_RECT = [0.72, 0.20, 0.27, 0.54]     # Argand axes: 0.27*4 in = 0.54*2 in -> square
+BOX_ZOOM = 1.6              # zoom of the 3D box inside its axes (too large: gets cut)
 
 # Font sizes
-FONT_TITLE = 14             # bold "Mode k : f Hz"
-FONT_LABEL = 12             # colorbar label
-FONT_TICKS = 11             # colorbar ticks
+FONT_LABEL = 11             # colorbar label
+FONT_TICKS = 10             # colorbar ticks
 
 # Marker sizes
-S_COLOR = 3                 # coloured measured points (3D views)
-S_ARGAND = 14               # points of the Argand diagrams
+S_COLOR = 4                 # coloured measured points (3D view)
+S_ARGAND = 8                # points of the Argand diagram
 
 # Line widths
 LW_BLACK = 0.7              # deformed grid, diagonals included
 
-CMAP = 'jet'
+N_LEVELS = 12
+CMAP = colormaps['jet'].resampled(N_LEVELS)
 NORM = colors.Normalize(-1, 1)
+
+
+# Zone (inches) in which the cavalier view is fitted: x0, y0, x1, y1 (figure is FIG_SIZE)
+CAV_TARGET = (0.02, 0.02, 2.82, 1.98)
 
 
 # ----------------------------------------------------------------------------
@@ -202,7 +205,7 @@ class Structure:
 # ----------------------------------------------------------------------------
 # Drawing helpers
 # ----------------------------------------------------------------------------
-def drawStructure(ax, view, struct, def_segments, pts_def, psi_n, ortho=False):
+def drawStructure(ax, view, struct, def_segments, pts_def, psi_n):
     """Draw the reference frame/grid and the deformed measured grid on a 3D axis"""
     ax.add_collection3d(Line3DCollection(struct.edge_lines, colors='gray',
                                          lw=0.4, linestyles='dotted', alpha=0.6))
@@ -214,11 +217,8 @@ def drawStructure(ax, view, struct, def_segments, pts_def, psi_n, ortho=False):
     ax.set_zlim(struct.lo[2], struct.hi[2])
     ax.set_box_aspect(struct.hi - struct.lo, zoom=BOX_ZOOM)
     ax.view_init(*view)
-    if ortho:
-        ax.set_proj_type('ortho')
     ax.set_axis_off()
-    # Let the drawing overflow its cell instead of being cut at its border: the cells
-    # have no background, so a bit of overlap with the neighbours is invisible.
+    # Let the drawing overflow its axes instead of being cut at the border
     for artist in ax.collections:
         artist.set_clip_on(False)
 
@@ -226,7 +226,7 @@ def drawStructure(ax, view, struct, def_segments, pts_def, psi_n, ortho=False):
 def drawArgand(ax, z, psi_n):
     """Polar Argand diagram of the raw complex mode shape z (true moduli, no radial labels)"""
     r, th = np.abs(z), np.angle(z)
-    rmax = 1.1 * r.max()
+    rmax = 1.05 * r.max()
     for ri, ti in zip(r, th):
         ax.plot([0, ti], [0, ri], color='gray', lw=0.3)
     ax.scatter(th, r, c=psi_n, cmap=CMAP, norm=NORM,
@@ -237,20 +237,51 @@ def drawArgand(ax, z, psi_n):
     ax.set_rlim(0, rmax)
     ax.set_yticklabels([])
     ax.set_xticklabels([])
-    ax.tick_params(pad=-2)
+    ax.grid(lw=0.3)
 
+def fitAxes(fig, ax, target, fit=None):
+    """
+    Move and scale a 3D axis so that its drawn content fills target (inches).
+    The content is measured on a rendered image (non-white pixels). fit = (s, dx, dy)
+    from a previous call is applied as is, to keep the same scale for several modes.
+    Returns fit.
+    """
+    W, H = fig.get_size_inches()
+    pos = ax.get_position()
+    aw, ah = pos.width * W, pos.height * H
+    acx, acy = pos.x0 * W + aw / 2, pos.y0 * H + ah / 2
+    tx0, ty0, tx1, ty1 = target
 
-def modeLabel(k, pole):
-    """Bold label: mode number and natural frequency in Hz"""
-    return f'Mode {k + 1} : {np.abs(pole) / (2 * np.pi):.2f} Hz'
+    if fit is None:
+        fig.canvas.draw()
+        img = np.asarray(fig.canvas.buffer_rgba())[..., :3]
+        ink = (img < 250).any(axis=2)
+        if not ink.any():
+            return None
+        rows, cols = np.where(ink.any(axis=1))[0], np.where(ink.any(axis=0))[0]
+        dpi, n_rows = fig.dpi, img.shape[0]
+        cx0, cx1 = cols[0] / dpi, (cols[-1] + 1) / dpi
+        cy0, cy1 = (n_rows - rows[-1] - 1) / dpi, (n_rows - rows[0]) / dpi
+        s = min((tx1 - tx0) / (cx1 - cx0), (ty1 - ty0) / (cy1 - cy0))
+        # new centre of the axis, so that the content centre lands on the target centre
+        dx = (tx0 + tx1) / 2 - s * ((cx0 + cx1) / 2 - acx) - acx
+        dy = (ty0 + ty1) / 2 - s * ((cy0 + cy1) / 2 - acy) - acy
+        fit = (s, dx, dy)
 
+    s, dx, dy = fit
+    ax.set_position([(acx + dx - s * aw / 2) / W, (acy + dy - s * ah / 2) / H,
+                     s * aw / W, s * ah / H])
+    return fit
 
-def addColorbar(fig, cax):
-    """Horizontal colour legend drawn in the axis cax"""
-    cb = fig.colorbar(cm.ScalarMappable(NORM, CMAP), cax=cax, orientation='horizontal',
+def makeColorbar():
+    """Vertical colour legend, in its own figure"""
+    fig = plt.figure(figsize=(1.0, 5.0))
+    cax = fig.add_axes([0.15, 0.03, 0.25, 0.94])
+    cb = fig.colorbar(cm.ScalarMappable(NORM, CMAP), cax=cax, orientation='vertical',
                       ticks=[-1, -0.5, 0, 0.5, 1])
     cb.ax.tick_params(labelsize=FONT_TICKS)
     cb.set_label('Normalised displacement', fontsize=FONT_LABEL)
+    return fig
 
 
 def normalise(psi):
@@ -273,17 +304,16 @@ def resolveViews(views, N_m):
 # ----------------------------------------------------------------------------
 # Figures
 # ----------------------------------------------------------------------------
-def plotModeShapes(Psi, Z, poles, amplitude=0.08, views=None):
+def plotModeShapes(Psi, Z, amplitude=0.08, views=None):
     """
-    Build A4 portrait figures (not saved, not shown), MODES_PER_FIG modes each.
-    Every mode is one row: cavalier view, front view and Argand diagram (set apart),
-    under a bold title "Mode k : f Hz"; one horizontal colour legend per figure, below.
-    Returns the list of figures, e.g. to export them:
-        for i, fig in enumerate(figs, 1): fig.savefig(f'mode_shapes_{i}.pdf')
+    Build one figure per mode (cavalier view + Argand diagram, no title: the
+    caption is written in LaTeX) and one figure for the colorbar. Nothing is
+    saved or shown. Returns (figs, fig_cbar), e.g. to export them:
+        for i, fig in enumerate(figs, 1): fig.savefig(f'Graphs/modes/mode_{i}.pdf')
+        fig_cbar.savefig('Graphs/modes/colorbar.pdf', bbox_inches='tight', pad_inches=0.02)
 
     Psi (75 x N_m): real mode shapes, rows ordered as the impact points
     Z (75 x N_m): raw complex mode shapes (Argand diagram)
-    poles (N_m) in rad/s
     amplitude: largest displacement drawn, in m (visual scaling only)
     views: cavalier viewpoint(s) (elevation, azimuth) in degrees. Either
            - None: default view for every mode,
@@ -291,7 +321,6 @@ def plotModeShapes(Psi, Z, poles, amplitude=0.08, views=None):
            - a list of N_m tuples: one view per mode,
            - a dict {k: (elev, azim)}, k = 0-based mode index; modes not
              listed use the default view.
-           The front view is fixed (FRONT_VIEW).
     """
     Psi, Z = np.asarray(Psi), np.asarray(Z)
     assert Psi.shape[0] == len(impacts), 'one row of Psi per impact point'
@@ -301,30 +330,18 @@ def plotModeShapes(Psi, Z, poles, amplitude=0.08, views=None):
     struct = Structure(amplitude)
 
     figs = []
-    for first in range(0, N_m, MODES_PER_FIG):
-        fig = plt.figure(figsize=A4)
-        outer = fig.add_gridspec(MODES_PER_FIG, 1, left=0.03, right=0.97,
-                                 top=0.95, bottom=0.09, hspace=0.3)
-        for j, k in enumerate(range(first, min(first + MODES_PER_FIG, N_m))):
-            # columns: cavalier, front, spacer, Argand
-            inner = outer[j].subgridspec(1, 4, width_ratios=[1, 1, 0.25, 1], wspace=0.0)
-            psi_n = normalise(Psi[:, k])
-            segments, points = struct.deformed(Psi[:, k])
+    fits = {}                                   # one fit per viewpoint, shared by the modes
+    for k in range(N_m):
+        psi_n = normalise(Psi[:, k])
+        segments, points = struct.deformed(Psi[:, k])
 
-            ax_cav = fig.add_subplot(inner[0, 0], projection='3d')
-            drawStructure(ax_cav, view_of[k], struct, segments, points, psi_n)
-            ax_front = fig.add_subplot(inner[0, 1], projection='3d')
-            drawStructure(ax_front, FRONT_VIEW, struct, segments, points, psi_n, ortho=True)
-            ax_arg = fig.add_subplot(inner[0, 3], projection='polar')
-            drawArgand(ax_arg, Z[:, k], psi_n)
+        fig = plt.figure(figsize=FIG_SIZE)
+        ax_cav = fig.add_axes([0.0, 0.0, 0.68, 1.0], projection='3d')
+        drawStructure(ax_cav, view_of[k], struct, segments, points, psi_n)
+        fits[view_of[k]] = fitAxes(fig, ax_cav, CAV_TARGET, fits.get(view_of[k]))
 
-            # bold title centred above the row
-            p0, p2 = ax_cav.get_position(), ax_arg.get_position()
-            fig.text((p0.x0 + p2.x1) / 2, p0.y1 + 0.004, modeLabel(k, poles[k]),
-                     ha='center', va='bottom', fontweight='bold', fontsize=FONT_TITLE)
-            y_last = p0.y0                      # bottom of the last mode drawn
-
-        # one legend per figure, right below the last mode (not at the page bottom)
-        addColorbar(fig, fig.add_axes([0.25, y_last - 0.05, 0.5, 0.012]))   # one legend per figure
+        ax_arg = fig.add_axes(ARG_RECT, projection='polar')
+        drawArgand(ax_arg, Z[:, k], psi_n)
         figs.append(fig)
-    return figs
+
+    return figs, makeColorbar()

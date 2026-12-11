@@ -87,7 +87,7 @@ def plotMMIF(f, MMIF, troughsMMIF):
     
     ax.plot(f, MMIF, color="tab:cyan")
     ax.set_xlabel("Frequency $f$ (Hz)")
-    ax.set_ylabel("MMIF")
+    ax.set_ylabel("MMIF (-)")
     ax.set_box_aspect(1/3)
     ax.set_xlim(0, 20)
     ax.set_ylim(0, 1)
@@ -124,7 +124,7 @@ def plotMIF(f, CMIF, MMIF, peaks_selected):
     # CMIF
     ax2 = ax.twinx()
     ax2.semilogy(f, CMIF, color="tab:purple")
-    ax2.set_ylabel("CMIF amplitude |CMIF| (g/N)", fontsize=20)
+    ax2.set_ylabel("CMIF amplitude |CMIF| (g/N)$^2$", fontsize=20)
     ax2.grid(False)
     ax2.set_ylim(top=1e2)
     ax2.set_box_aspect(1/3)

@@ -184,6 +184,9 @@ TRIMETRIC_VIEW = (25, -50)          # (elevation, azimuth) in degrees = DEFAULT_
 GRAPH_DIR = 'Graphs'
 
 COLORS = {'-z': 'limegreen', '+z': 'darkgreen', '-y': 'orange', '-x': 'mediumpurple'}
+# Darker shade of each point color for the labels, so that a label is easily linked to its point.
+# In a label gathering points of different directions, each number has its own color.
+LABEL_COLORS = {'-z': '#1f8a1f', '+z': '#003d00', '-y': '#b35c00', '-x': '#4b2d91'}
 DIR_LABELS = {'-z': r'Impact along $-z$', '+z': r'Impact along $+z$',
               '-y': r'Impact along $-y$', '-x': r'Impact along $-x$'}
 ACC_COLOR = 'red'
@@ -194,14 +197,14 @@ FONT_TICKS = 12         # numbers on the axes
 FONT_LEGEND = 17
 LEGEND_MS = 13          # marker size in the legend
 LEGEND_NCOL = {'trimetric_view': 3, 'top_view': 3, 'side_view': 5, 'front_view': 5}
-FONT_ACC = 9            # accelerometer labels A2, A3, A4 (3D view)
-FONT_ACC_2D = 10.5      # accelerometer labels A2, A3, A4 (2D views)
+FONT_ACC = 6            # accelerometer labels A2, A3, A4 (3D view)
+FONT_ACC_2D = 8    # accelerometer labels A2, A3, A4 (2D views)
 ACC_OFFSET_3D = (-18, -14)  # offset (points) of the accelerometer labels in the 3D view,
                             # linked to their point by a thin red line
 # Accelerometer labels, left of their point: (offset in points, vertical alignment) per 2D view
 ACC_LABEL_POS = {'top_view': ((-5, -5), 'top'), 'side_view': ((-5, -5), 'top'),
                  'front_view': ((-7, 0), 'center')}
-FONT_POINTS = {'trimetric_view': 6, 'top_view': 7.5, 'side_view': 9.5, 'front_view': 9.5}
+FONT_POINTS = {'trimetric_view': 5, 'top_view': 6.5, 'side_view': 8.5, 'front_view': 8.5}
 
 S_POINT = 20            # marker area (pt^2) of a single impact point, 3D view
 S_POINT_2D = 34         # same, 2D views
@@ -216,6 +219,8 @@ LABELS_BELOW = {('front_view', 61),    # fuselage side, would hit the label of p
 LABEL_MERGE = 0.015     # m: points closer than this (e.g. an inset point and the edge point
                         # next to it) share one label, so that their labels do not overlap
 LABELS_PER_LINE = 6     # superposed points: numbers per line of their common label
+DEPTH_TOL = 1e-4        # m: superposed points whose depth is within DEPTH_TOL of the
+                        # foremost one are considered in the foreground too (labelled)
 
 # (name, horizontal axis, vertical axis, figure size) ; 0 = x, 1 = y, 2 = z
 VIEWS_2D = [('top_view', 0, 1, (10, 11)), ('side_view', 0, 2, (15, 6.5)),
@@ -243,32 +248,48 @@ def selectedImpacts(numbers=None):
     numbers = range(1, len(impacts) + 1) if numbers is None else numbers
     return [(n, toGlobal(*impacts[n - 1][:2]), impacts[n - 1][2]) for n in numbers]
 
-def groupByPosition(points, axes):
+def viewDepth(a, b):
+    """
+    (axis, sign) of the direction pointing towards the viewer in the 2D view with
+    horizontal axis a and vertical axis b (right-handed: depth = a x b).
+    top view (x, y): +z ; side view (x, z): -y ; front view (y, z): +x
+    """
+    c = 3 - a - b
+    return c, (1 if (a, b, c) in ((0, 1, 2), (1, 2, 0), (2, 0, 1)) else -1)
+
+def groupByPosition(points, axes, depth=None):
     """
     Group the impacts that coincide once projected on the given axes
-    (all three axes for the 3D view). Returns a list of
-    (position, numbers, directions), each direction listed once.
+    (all three axes for the 3D view). depth: (axis, sign) towards the viewer
+    (None for the 3D view). Returns a list of (position, numbers, directions, front),
+    each direction listed once, front being the numbers of the points in the
+    foreground (the only ones labelled; the hidden ones keep their ring).
     """
     groups = {}
     for n, p, d in points:
         pos = p[list(axes)]
         key = tuple(np.round(pos, 3) + 0.0)
-        _, nums, dirs = groups.setdefault(key, (pos, [], []))
+        _, nums, dirs, depths = groups.setdefault(key, (pos, [], [], []))
         nums.append(n)
+        depths.append(0.0 if depth is None else depth[1] * p[depth[0]])
         if d not in dirs:
             dirs.append(d)
-    out = list(groups.values())
-    for _, _, dirs in out:
+    out = []
+    for pos, nums, dirs, depths in groups.values():
         dirs.sort(key=list(COLORS).index)
+        d_max = max(depths)
+        front = [n for n, dp in zip(nums, depths) if dp > d_max - DEPTH_TOL]
+        out.append((pos, nums, dirs, front))
     return out
 
 def labelClusters(groups):
     """
     Merge the labels of groups lying closer than LABEL_MERGE to each other.
+    Only the foreground points of each group are labelled.
     Returns a list of (position, numbers), the position being the mean of the group positions.
     """
     clusters = [] # [anchor, positions, numbers]
-    for pos, nums, _ in groups:
+    for pos, _, _, nums in groups:
         for c in clusters:
             if np.linalg.norm(pos - c[0]) < LABEL_MERGE:
                 c[1].append(pos)
@@ -291,6 +312,33 @@ def pointLabel(nums):
     s = [str(n) for n in sorted(nums)]
     return '\n'.join(','.join(s[i:i + LABELS_PER_LINE]) for i in range(0, len(s), LABELS_PER_LINE))
 
+def drawLabel(ax, xy, nums, fontsize, left=False, below=False, offset=(3, 3), zorder=4):
+    """
+    Draw the label of the impacts nums next to xy (2D data coordinates), each number
+    in the dark color of its impact direction. left: label on the left of the point
+    (right-aligned) ; below: label under the point. offset: (dx, dy) in points.
+    """
+    nums = sorted(nums)
+    colors = [LABEL_COLORS[impacts[n - 1][2]] for n in nums]
+    ha, va = ('right' if left else 'left'), ('top' if below else 'bottom')
+    xytext = (-offset[0] if left else offset[0], -offset[1] if below else offset[1])
+    kw = dict(fontsize=fontsize, ha=ha, va=va, zorder=zorder)
+    if len(set(colors)) == 1: # one color: single text, wrapped if long
+        ax.annotate(pointLabel(nums), xy, xytext=xytext, textcoords='offset points',
+                    color=colors[0], **kw)
+        return
+    # several colors: one text per number, each chained to the previous one, starting
+    # from the point and going outwards (to the left for a right-aligned label)
+    parts = [(str(n) + (',' if i < len(nums) - 1 else ''), c)
+             for i, (n, c) in enumerate(zip(nums, colors))]
+    prev = None
+    for text, c in (reversed(parts) if left else parts):
+        if prev is None:
+            prev = ax.annotate(text, xy, xytext=xytext, textcoords='offset points', color=c, **kw)
+        else: # xy as a fraction of the previous text box: its left or right edge
+            prev = ax.annotate(text, (0 if left else 1, 1 if below else 0), xycoords=prev,
+                               color=c, **kw)
+
 def accLabel(i):
     """Label of the accelerometer accels[i]: A2, A3, A4"""
     return f'A{i + ACC_FIRST}'
@@ -304,16 +352,28 @@ def legendHandles(points):
                     label='Accelerometer'))
     return h
 
+# Common export frame: the first figure exported for each view (lab2 in __main__)
+# defines the axes position and the saved area; the following ones (lab1) reuse them,
+# so that all the PDF of a view have the same size and the text keeps the same size
+# once included in LaTeX with the same width.
+_AX_POS = {}    # view -> axes position (figure fractions)
+_FRAMES = {}    # view -> area saved (inches)
+
 def save(fig, tag, view):
-    """Export to Graphs/<tag>_<view>.pdf"""
+    """Export to Graphs/<tag>_<view>.pdf, on the frame shared by all the tags"""
     os.makedirs(GRAPH_DIR, exist_ok=True)
-    fig.savefig(os.path.join(GRAPH_DIR, f'{tag}_{view}.pdf'), dpi=300, bbox_inches='tight')
+    if view not in _FRAMES:
+        fig.canvas.draw()
+        _FRAMES[view] = fig.get_tightbbox(fig.canvas.get_renderer()).padded(0.1)  # same as 'tight'
+    fig.savefig(os.path.join(GRAPH_DIR, f'{tag}_{view}.pdf'), dpi=300,
+                bbox_inches=_FRAMES[view])
 
 # ---------------------------------------------------------------- Plots
 def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
     """
     3D (trimetric) view. numbers: impact points to draw (all if None).
-    point_scale, label_scale: size factors of the markers (diameter) and of the labels.
+    point_scale: size factor of the markers (diameter).
+    label_scale: size factor of the labels (points, accelerometers, axis labels and ticks).
     """
     view = 'trimetric_view'
     points = selectedImpacts(numbers)
@@ -324,22 +384,25 @@ def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1
         drawBox(ax, name)
 
     groups = groupByPosition(points, (0, 1, 2))
-    for pos, nums, dirs in groups:
+    for pos, nums, dirs, _ in groups:
         for s, d in zip(ringSizes(len(dirs), S_POINT * point_scale**2), dirs):
             ax.scatter(*pos, s=s, color=COLORS[d], edgecolors='k', linewidths=0.3, depthshade=False)
-    if labels:
-        for pos, nums in labelClusters(groups):
-            ax.text(*pos, ' ' + pointLabel(nums), fontsize=FONT_POINTS[view] * label_scale,
-                    va='bottom')
 
     lo, hi = bounds()
     ax.set_xlim(lo[0], hi[0]); ax.set_ylim(lo[1], hi[1]); ax.set_zlim(lo[2], hi[2])
     ax.set_box_aspect(hi - lo)          # true proportions
     ax.view_init(*TRIMETRIC_VIEW)
+    proj = ax.get_proj()
+
+    # point labels: placed in the projected plane (after the view is set), so that the
+    # numbers of a label can have different colors
+    if labels:
+        for pos, nums in labelClusters(groups):
+            x2, y2, _ = proj3d.proj_transform(*pos, proj)
+            drawLabel(ax, (x2, y2), nums, FONT_POINTS[view] * label_scale, offset=(2, 0))
 
     # accelerometers: label offset from the point (in the projected plane, after the view
     # is set) and linked to it by a thin line, so that it never hides the point
-    proj = ax.get_proj()
     for i, (name, frac) in enumerate(accels):
         p = toGlobal(name, frac)
         ax.scatter(*p, color=ACC_COLOR, s=S_ACC * point_scale**2, marker='s', edgecolors='k',
@@ -352,10 +415,11 @@ def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1
     for axis, lab, nb in ((ax.xaxis, AXIS_LABELS[0], 5), (ax.yaxis, AXIS_LABELS[1], 5),
                           (ax.zaxis, AXIS_LABELS[2], 3)):
         axis.set_major_locator(MaxNLocator(nb))
-        axis.set_label_text(lab, fontsize=FONT_AXIS)
-    ax.xaxis.labelpad = ax.yaxis.labelpad = 12
-    ax.zaxis.labelpad = 6
-    ax.tick_params(labelsize=FONT_TICKS)
+        axis.set_label_text(lab, fontsize=FONT_AXIS * label_scale)
+    # label pads scaled too, so that larger axis labels do not overlap the ticks
+    ax.xaxis.labelpad = ax.yaxis.labelpad = 12 * label_scale
+    ax.zaxis.labelpad = 6 * label_scale
+    ax.tick_params(labelsize=FONT_TICKS * label_scale)
     ax.legend(handles=legendHandles(points), fontsize=FONT_LEGEND, loc='upper center',
               bbox_to_anchor=(0.5, 0.95), ncol=LEGEND_NCOL[view], frameon=False)
     save(fig, tag, view)
@@ -364,7 +428,8 @@ def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1
 def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
     """
     Top, side and front views. numbers: impact points to draw (all if None).
-    point_scale, label_scale: size factors of the markers (diameter) and of the labels.
+    point_scale: size factor of the markers (diameter).
+    label_scale: size factor of the labels (points, accelerometers, axis labels and ticks).
     """
     points = selectedImpacts(numbers)
     lo, hi = bounds()
@@ -376,8 +441,8 @@ def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
                                    facecolor=to_rgba('lightsteelblue', FACE_ALPHA),
                                    edgecolor='k', lw=LW_EDGE))
 
-        groups = groupByPosition(points, (a, b))
-        for pos, nums, dirs in groups:
+        groups = groupByPosition(points, (a, b), depth=viewDepth(a, b))
+        for pos, nums, dirs, _ in groups:
             for s, d in zip(ringSizes(len(dirs), S_POINT_2D * point_scale**2), dirs):
                 ax.scatter(*pos, s=s, color=COLORS[d], edgecolors='k', linewidths=0.3, zorder=3)
         for pos, nums in (labelClusters(groups) if labels else []):
@@ -386,10 +451,7 @@ def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
             origin, sz = elements[impacts[nums[0] - 1][0]]
             left = pos[0] < origin[a] + sz[a] / 2 - 1e-6
             below = (view, min(nums)) in LABELS_BELOW
-            ax.annotate(pointLabel(nums), pos, fontsize=FONT_POINTS[view] * label_scale,
-                        xytext=(-3 if left else 3, -3 if below else 3),
-                        textcoords='offset points', ha='right' if left else 'left',
-                        va='top' if below else 'bottom', zorder=4)
+            drawLabel(ax, pos, nums, FONT_POINTS[view] * label_scale, left=left, below=below)
 
         for i, (name, frac) in enumerate(accels):
             p = toGlobal(name, frac)
@@ -405,14 +467,20 @@ def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
         ax.set_xlim(lo[a] - 0.05, hi[a] + 0.05)
         ax.set_ylim(lo[b] - 0.05, hi[b] + 0.05)
         ax.set_aspect('equal')
-        ax.set_xlabel(AXIS_LABELS[a], fontsize=FONT_AXIS)
-        ax.set_ylabel(AXIS_LABELS[b], fontsize=FONT_AXIS)
-        ax.tick_params(labelsize=FONT_TICKS)
+        ax.set_xlabel(AXIS_LABELS[a], fontsize=FONT_AXIS * label_scale)
+        ax.set_ylabel(AXIS_LABELS[b], fontsize=FONT_AXIS * label_scale)
+        ax.tick_params(labelsize=FONT_TICKS * label_scale)
         ax.grid(alpha=0.3)
         # legend above the plot, so that it never hides a point
         ax.legend(handles=legendHandles(points), fontsize=FONT_LEGEND, loc='lower center',
                   bbox_to_anchor=(0.5, 1.01), ncol=LEGEND_NCOL[view], frameon=False)
         fig.tight_layout()
+        # Same axes position as the first tag exported for this view, so that the
+        # content (and the text size once in LaTeX) is identical from one tag to the other
+        if view in _AX_POS:
+            ax.set_position(_AX_POS[view])
+        else:
+            _AX_POS[view] = ax.get_position().frozen()
         save(fig, tag, view)
         figs.append(fig)
     return figs
@@ -461,7 +529,9 @@ def exportPsi(Psi, ins, dirs, filename_prefix="Data/Exp_modes/exp_mode"):
 if __name__ == '__main__':
     # lab2: all the impact points, numbered ; lab1: impact point 26 only, without its
     # number, drawn larger (point and accelerometers). Same accelerometers (always labelled).
-    for tag, numbers, labels, ps, ls in (('lab2', None, True, 1.0, 1.0),
+    # Both use the same label scale (points, accelerometers, axis labels and ticks).
+    # lab2 comes first: it defines the common export frame of each view.
+    for tag, numbers, labels, ps, ls in (('lab2', None, True, 1.0, 1.5),
                                          ('lab1', [26], False, 2.0, 1.5)):
         plotStructure(tag, numbers, labels, point_scale=ps, label_scale=ls)
         plotViews(tag, numbers, labels, point_scale=ps, label_scale=ls)

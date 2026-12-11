@@ -20,7 +20,7 @@ def dataLab1():
 
 def dataLab2():
     """
-    Simple helper to read the matlab file
+    Simple helper to read the matlab files
     """
     
     n_files = 75
@@ -30,7 +30,7 @@ def dataLab2():
 
 def dataFirstPeak(res=3200):
     """
-    Same helper to read the matlab file
+    Same helper to read the matlab files
         res = 800 or 3200 = nb of spectral lines between 0 and 20 Hz. 
         Default is 3200.
     """
@@ -42,7 +42,7 @@ def dataFirstPeak(res=3200):
         data = read_mat("Data/data_FirstPeak_3200.mat")
         
     else:
-        raise ValueError("res must be either 800 or 3200, not {res}")
+        raise ValueError(f"res must be either 800 or 3200, not {res}")
     
     return data
 

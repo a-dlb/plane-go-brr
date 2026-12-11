@@ -21,7 +21,7 @@ def mmif(H):
     Returns
     -------
     np.array
-        MMIF matrix (N x N_i x N_i)
+        MMIF values vector (length N)
     """
     
     # Number of spectral lines

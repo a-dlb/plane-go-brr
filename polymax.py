@@ -66,7 +66,7 @@ def weighting(r, omega, mode="uniform"):
     # in the master thesis of Miguel Colomo Gonzalez from Chalmers University:
     # "Influence of bolted items on the results and consistency of Modal
     # Analysis".
-    # Unfortunately, I didn't have time to test :()
+    # Unfortunately, I didn't have time to test :(
         
     else:
         raise ValueError(f"mode cannot be {mode}. Try uniform instead")
@@ -100,10 +100,8 @@ def polyMAX(f, H_mat, p, weighting_mode):
     n_f, N_o, N_i = np.shape(H_mat)
     H_mat = np.transpose(H_mat, (0, 2, 1)) # (n_f x N_i x N_o)
     
-    # The software automatically avoided aliasing and took T = 8s
-    # with N = 3200 points -> "f_span" = 400 Hz but only gives the
-    # results in [0, 200] Hz, so that Delta_t = 1/(2 * max(f)) = T/N
-    Delta_t = 1/(2*f[-1]) # s
+    f_s = 512 # Hz
+    Delta_t = 1/f_s # s
     omega = f * HZ_TO_RADS
     ks = np.arange(0, p+1, 1)
     rs = np.arange(0, N_i, 1)
@@ -141,12 +139,12 @@ def polyMAX(f, H_mat, p, weighting_mode):
     # COMPLEX FREQUENCY-DOMAIN ESTIMATOR")
     n = p * N_o
     
-    M11 = M[:n, :n] # (pN_o x pN_o)
-    M12 = M[:n, n:] # (pN_o x N_o)
+    M11 = M[:n, :n]  # (pN_o x pN_o)
+    M12 = -M[:n, n:] # (pN_o x N_o)
     
     # We find the rest of the alphas aside from the alpha_p by solving the
     # partitioned system
-    alpha_rest = -np.linalg.solve(M11, M12) # (pN_o x N_o)
+    alpha_rest = np.linalg.solve(M11, M12) # (pN_o x N_o)
     
     # And obtain all the alphas by stacking the obtained alphas over the I matrix
     alpha = np.vstack((alpha_rest, np.eye(N_o))) # (N_o(p+1) x N_o)
@@ -157,7 +155,7 @@ def polyMAX(f, H_mat, p, weighting_mode):
     # Find the companion matrix
     C = np.block([
         [np.zeros(((p-1)*N_o, N_o)), np.eye((p-1)*N_o)],
-        [-np.hstack(alpha_k[:p])],
+        [-np.hstack(np.transpose(alpha_k[:p], (0, 2, 1)))],
         ]) # (pN_o x pN_o)
     
     # Decompose C in eigvecs, eigvals
@@ -212,7 +210,7 @@ def stabDiag(f, H_mat, max_order, weighting_mode):
     return ps, poles, p_facts
 
 
-def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g):
+def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g, n_min=4):
     """
     Separate the spurious modes from the actual modes, given tolerances
     Delta_x and Delta_g. The tolerances are applied sequentially, from the
@@ -238,11 +236,14 @@ def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g):
         mean frequency (over all the model orders gathered so far) is the
         closest, if the distance is under Delta_g, and starts a new mode
         otherwise.
+    n_min : int
+        The minimum number of poles to label a mode as stable and keep it. 
+        Default is 4.
 
     Returns
     -------
     All the returned values only concern the modes with 10 < f_mean < 199 Hz,
-    sorted by increasing f_mean.
+    and that respect the n_min criterion, sorted by increasing f_mean.
 
     f_mean : np.array (float)
         Array of all the ensemble means of the natural frequencies (for one mode,
@@ -328,12 +329,28 @@ def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g):
                 order_modes.append([p])
             
             else:
+                # Centers is the current mean frequency of mode g
                 centers = np.array([np.mean(g) for g in f_modes])
-                i = np.abs(centers - fi).argmin()
+                
+                # dist_c is the distance between the centers and the considered
+                # fi at this iteration
+                dist_c = np.abs(centers - fi)
+                
+                # A mode cannot receive two poles from the same model order
+                # (otherwise two close modes can get mixed in a single mode)
+                # So if mode g has already received a pole from this order
+                # (so that p is in the order_modes list of modes g),
+                # we set the distance to infinity so that it cannot receive
+                # a new pole.
+                dist_c[[p in o for o in order_modes]] = np.inf
+                
+                # The considered frequency f_i should be compared to the closest
+                # center
+                i = dist_c.argmin()
                 
                 # New mode if the frequency is not close to one of the already 
                 # present frequencies
-                if np.abs(centers[i] - fi) > Delta_g:
+                if dist_c[i] > Delta_g:
                     f_modes.append([fi])
                     zeta_modes.append([z])
                     p_modes.append([po])
@@ -353,12 +370,15 @@ def identifyModes(f, ps, poles, p_facts, Delta_x, Delta_g):
 
     # Mean and standard deviation of each mode over its stable values
     f_mean = np.array([np.mean(g) for g in f_modes])
-    f_std = np.array([np.std(g, ddof=1) for g in f_modes])
+    f_std = np.array([np.std(g, ddof=1) if len(g) > 1 else np.nan for g in f_modes])
     zeta_mean = np.array([np.mean(g) for g in zeta_modes])
-    zeta_std = np.array([np.std(g, ddof=1) for g in zeta_modes])
+    zeta_std = np.array([np.std(g, ddof=1) if len(g) > 1 else np.nan for g in zeta_modes])
 
-    # Mask the RBM (< 10 Hz) and spurious > 199 Hz modes ("end-of-order" modes, Janssens et al.)
-    mask = (f_mean > 10) & (f_mean < 199)
+    # Number of distinct model orders where each mode appears
+    n_orders = np.array([len(set(o)) for o in order_modes])
+
+    # Mask the RBM (< 10 Hz), spurious > 199 Hz modes, and the modes that do not have enough points (n_min)
+    mask = (f_mean > 10) & (f_mean < 199) & (n_orders >= n_min)
     
     # And sort based on f_mean increasing order
     idx_sort = np.argsort(f_mean[mask])
@@ -401,7 +421,8 @@ def chooseOrders(f_mean, p_modes, pf_modes, order_modes, mode="lowest"):
         For each mode, the model orders where it appears.
     mode : str, optional
         Order selection mode. "lowest" selects the lowest order where each mode
-        appears. The default is "lowest".
+        appears, "closest" selects the order whose pole frequency is the
+        closest to f_mean. The default is "lowest".
 
     Returns
     -------
@@ -427,13 +448,26 @@ def chooseOrders(f_mean, p_modes, pf_modes, order_modes, mode="lowest"):
             poles_chosen.append(p_modes[k][j])
             pf_chosen.append(pf_modes[k][j])
             orders_chosen.append(orders_k[j])
+    
+    elif mode == "closest":
         
-    # Note: similarly to previously, I wanted to give myself the possibility
-    # to compare different selections modes, but unfortunately won't have
-    # time to do so.
+        poles_chosen = []
+        pf_chosen = []
+        orders_chosen = []
+        
+        for k in range(len(f_mean)):
+            orders_k = np.array(order_modes[k])
+            
+            # Take the pole whose frequency is the closest to the mean frequency
+            f_k = np.abs(np.array(p_modes[k])) * RADS_TO_HZ
+            j = np.abs(f_k - f_mean[k]).argmin()
+        
+            poles_chosen.append(p_modes[k][j])
+            pf_chosen.append(pf_modes[k][j])
+            orders_chosen.append(orders_k[j])
     
     else:
-        raise ValueError(f"Mode can only be 'lowest', not '{mode}'")
+        raise ValueError(f"Mode can only be 'lowest' or 'closest', not '{mode}'")
         
     return poles_chosen, pf_chosen, orders_chosen
 

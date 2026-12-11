@@ -20,7 +20,7 @@ def cmif(H):
     Returns
     -------
     np.array
-        CMIF matrix (N x N_i x N_i)
+        CMIF diagonal values (N × min(N_o, N_i))
     """
     
     # Dimensions of the FRF_matrix

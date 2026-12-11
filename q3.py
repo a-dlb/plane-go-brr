@@ -51,22 +51,22 @@ def main(verbose=True, plot=True, export=False, export_csv=False):
     # Max order and weighting mode of PolyMAX
     # max_order has to be above the expected number of modes (Guillaume et al.)
     # Weighting mode is set to 1 everywhere (uniform) (course notes)
-    max_order = 26
+    max_order = 40
     weighting_mode = "uniform"
     
     # Get the poles associated to each of the model orders (ps)
     ps, poles, p_facts = stabDiag(f, H_mat, max_order, weighting_mode)
     
     # Identify the modes using a stability criterion from de Brincker & Ventura
-    Delta_x = 0.01 # Hz (allowed difference between two neighbouring orders) (12.23, de Brincker & Ventura)
-    Delta_g = 0.1 # Hz (distance between two points to be considered separate modes)
+    Delta_x = 0.03 # Hz (allowed difference between two neighbouring orders) (12.23, de Brincker & Ventura)
+    Delta_g = 0.3  # Hz (distance between two points to be considered separate modes)
     f_mean, f_std, zeta_mean, zeta_std, p_modes, pf_modes, order_modes = identifyModes(
-    f, ps, poles, p_facts, Delta_x, Delta_g)
+        f, ps, poles, p_facts, Delta_x, Delta_g)
     
     if verbose:
         print(f"Found modes nb = {len(f_mean)}:")
         print("Frequencies (Hz):")
-        print([f"{m:.2f} ± {s:.4f}" for m, s in zip(f_mean, f_std)])
+        print([f"{m:.3f} ± {s:.3f}" for m, s in zip(f_mean, f_std)])
         print("Damping ratios (%):")
         print([f"{m:.4f} ± {s:.4f}" for m, s in zip(zeta_mean, zeta_std)])
         
@@ -94,18 +94,25 @@ def main(verbose=True, plot=True, export=False, export_csv=False):
     # Obtain the mode shapes
     
     # We chose the poles and l_i to consider
-    p_chosen, pf_chosen, orders_chosen = chooseOrders(f_mean, p_modes, pf_modes, order_modes)
+    p_chosen, pf_chosen, orders_chosen = chooseOrders(f_mean, p_modes, pf_modes, order_modes, mode="closest")
     
     # And obtain the mode shapes
     Psi, Z = getModeShapes(f, H_mat, p_chosen, pf_chosen)
     
     if plot:
         
-        figs = plotModeShapes(Psi, Z, p_chosen)
+        figs, fig_cbar = plotModeShapes(Psi, Z)
 
         if export:
+            
+            # Create the directory if it doesn't exist
+            os.makedirs("Graphs/modes", exist_ok=True)
+            
             for i, fig in enumerate(figs, start=1):
-                fig.savefig(f"Graphs/mode_shapes_{i}.pdf", dpi=300)
+                fig.savefig(f"Graphs/modes/mode_{i}.pdf")
+            
+            # Save the colorbar separately
+            fig_cbar.savefig("Graphs/modes/colorbar.pdf", bbox_inches="tight", pad_inches=0.02)
         
         plt.show()
                 

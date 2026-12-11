@@ -55,7 +55,7 @@ class CircleFitData:
     zeta_dev: float
 
     
-def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
+def circleFit(f, H, mode, peaks, nbPoints=10):
     """
     Performs the circle fit method around a resonance.
 
@@ -75,7 +75,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
 
     Returns
     -------
-    circleFitData
+    CircleFitData
         Results of the circle fit and useful parameters for the plot, in
         a CircleFitData dataclass for convenience.
     """
@@ -108,7 +108,7 @@ def circleFit(f, H, mode, peaks, nbPoints=10, nbPointsLU=None):
     
     ## Compute the angle from the center of the circle c0 to the experimental points
     c0 = xc + 1j * yc
-    # Unwrap to avoid the discontinuites (atan2 gives values in ]π;π[)
+    # Unwrap to avoid the discontinuites (atan2 gives values in ]-π;π])
     # -> unwrap adds 2π at the discontinuities
     theta_p = np.unwrap(np.arctan2(seg.imag - yc, seg.real - xc))
         

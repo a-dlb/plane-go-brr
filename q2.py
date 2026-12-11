@@ -23,7 +23,7 @@ from plotsQ2 import (plotFRF, plotCMIF, plotMMIF, plotMIF, plotCircle,
 
 def main(outsToInclude, verbose=True, plot=True, export=False):
     """
-    Values and plots for Q3
+    Values and plots for Q2
 
     Parameters
     ----------
@@ -152,6 +152,8 @@ def main(outsToInclude, verbose=True, plot=True, export=False):
             
             if export:
                 fig.savefig("Graphs/Peak_picking_def.pdf", dpi=300)
+                
+        plt.show()
 
     # Circle fitting
     
