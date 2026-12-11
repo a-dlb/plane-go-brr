@@ -38,6 +38,18 @@ z_wing_bot = z_wing_top - wing_t
 z_pl0 = z_wing_bot - pl_dz # plates hang below the wing
 z_eng0 = z_pl0 - eng_dz # bricks hang below the plates
 
+# ---------------------------------------------------------------- Frames
+# The geometry, the impacts and the accelerometers are defined in the LAB frame
+# (x from the tail to the nose, y towards the left wing, z upwards).
+# The plots, the exports and the FEM use the FUSELAGE (NX) frame: origin at the
+# rear-bottom-middle of the fuselage, X towards the right wing, Y from rear to
+# front (longitudinal), Z upwards.
+def toFuselageFrame(p):
+    """Convert a point (x, y, z) from the lab frame to the fuselage (NX) frame:
+    (X, Y, Z) = (-y, x, z + h_fus/2)."""
+    x, y, z = p
+    return np.array([-y, x, z + h_fus / 2])
+
 def box(xa, xb, ya, yb, za, zb):
     lo = np.array([min(xa, xb), min(ya, yb), min(za, zb)])
     hi = np.array([max(xa, xb), max(ya, yb), max(za, zb)])
@@ -58,7 +70,7 @@ for name, s in (('L', 1), ('R', -1)): # L: y > 0, R: y < 0 (aircraft convention)
     elements[f'rear_wing_{name}'] = box(0, fin_dx, s*w_fus/2, s*(w_fus/2 + fin_dy), -fin_t/2, fin_t/2)
 
 def toGlobal(name, frac):
-    # frac (u, v, w) in [0, 1] along x, y, z of the element
+    # frac (u, v, w) in [0, 1] along x, y, z of the element (lab frame)
     origin, size = elements[name]
     return origin + np.asarray(frac) * size
 
@@ -70,6 +82,7 @@ def toFrac(name, xyz):
 
 # ---------------------------------------------------------------- Impact points
 # impacts[i] = (element, (u, v, w), direction) is point number i+1
+# Directions are given in the lab convention ('-z', '+z', '-y', '-x').
 impacts = []
 
 def add(name, xyz, direction):
@@ -178,17 +191,21 @@ insetEdgePoints()
 accels[0] = ('wing', insetFrac('wing', accels[0][1], 2))
 
 # ---------------------------------------------------------------- Plot settings
-# Same frame as the mode-shape plots: x from the tail to the nose, y towards the
-# left wing, z upwards. The 3D view uses the same viewpoint as their cavalier view.
-TRIMETRIC_VIEW = (25, -50)          # (elevation, azimuth) in degrees = DEFAULT_VIEW of the mode-shape plots
+# The plots are drawn in the FEM (NX) frame: X towards the right wing, Y from the tail
+# to the nose, Z upwards, origin at the rear-bottom-middle of the fuselage.
+# The 3D view has the same camera as the lab-frame plots (rotated by 90 degrees because
+# the frame is: lab azimuth -50 -> FEM azimuth 40).
+TRIMETRIC_VIEW = (25, 40)           # (elevation, azimuth) in degrees
 GRAPH_DIR = 'Graphs'
 
+# The keys stay the impact directions of the lab (colors, order); only the names change
 COLORS = {'-z': 'limegreen', '+z': 'darkgreen', '-y': 'orange', '-x': 'mediumpurple'}
 # Darker shade of each point color for the labels, so that a label is easily linked to its point.
 # In a label gathering points of different directions, each number has its own color.
 LABEL_COLORS = {'-z': '#1f8a1f', '+z': '#003d00', '-y': '#b35c00', '-x': '#4b2d91'}
-DIR_LABELS = {'-z': r'Impact along $-z$', '+z': r'Impact along $+z$',
-              '-y': r'Impact along $-y$', '-x': r'Impact along $-x$'}
+# lab '-y' = +X in the FEM frame, lab '-x' = -Y (see DIR_VEC)
+DIR_LABELS = {'-z': r'Impact along $-Z$', '+z': r'Impact along $+Z$',
+              '-y': r'Impact along $+X$', '-x': r'Impact along $-Y$'}
 ACC_COLOR = 'red'
 ACC_BOX = dict(boxstyle='round,pad=0.15', fc='white', ec=ACC_COLOR, lw=0.8, alpha=0.9)
 
@@ -222,21 +239,31 @@ LABELS_PER_LINE = 6     # superposed points: numbers per line of their common la
 DEPTH_TOL = 1e-4        # m: superposed points whose depth is within DEPTH_TOL of the
                         # foremost one are considered in the foreground too (labelled)
 
-# (name, horizontal axis, vertical axis, figure size) ; 0 = x, 1 = y, 2 = z
-VIEWS_2D = [('top_view', 0, 1, (10, 11)), ('side_view', 0, 2, (15, 6.5)),
-            ('front_view', 1, 2, (16, 6.5))]
-AXIS_LABELS = ['$x$ (m)', '$y$ (m)', '$z$ (m)']
+# 2D views, FEM axes: 0 = X, 1 = Y, 2 = Z
+# (name, horizontal axis, vertical axis, figure size, invert horizontal, invert vertical,
+#  depth = (axis, sign) pointing towards the viewer)
+VIEWS_2D = [('top_view',   1, 0, (10, 11),  False, True,  (2, 1)),   # nose on the right, left wing up
+            ('side_view',  1, 2, (15, 6.5), False, False, (0, 1)),   # seen from the right wing (+X)
+            ('front_view', 0, 2, (16, 6.5), True,  False, (1, 1))]   # seen from the nose, left wing on the right
+AXIS_LABELS = ['$X$ (m)', '$Y$ (m)', '$Z$ (m)']
 
 FACES = [(0,1,3,2), (4,5,7,6), (0,1,5,4), (2,3,7,6), (0,2,6,4), (1,3,7,5)]
 
 # ---------------------------------------------------------------- Plot helpers
+def femBox(name):
+    """(min corner, size) of an element in the FEM frame"""
+    o, s = elements[name]
+    c1, c2 = toFuselageFrame(o), toFuselageFrame(o + s)
+    return np.minimum(c1, c2), np.abs(c2 - c1)
+
 def bounds():
-    lo = np.min([o for o, _ in elements.values()], axis=0)
-    hi = np.max([o + s for o, s in elements.values()], axis=0)
+    """Bounding box of the whole structure in the FEM frame"""
+    lo = np.min([femBox(n)[0] for n in elements], axis=0)
+    hi = np.max([femBox(n)[0] + femBox(n)[1] for n in elements], axis=0)
     return lo, hi
 
 def drawBox(ax, name, color='lightsteelblue'):
-    origin, size = elements[name]
+    origin, size = femBox(name)
     corners = np.array([origin + np.array(c) * size for c in product((0, 1), repeat=3)])
     polys = [corners[list(f)] for f in FACES]
     # transparency on the fill only, so that the black contours look as in the 2D views
@@ -244,18 +271,10 @@ def drawBox(ax, name, color='lightsteelblue'):
                                          edgecolors='k', lw=LW_EDGE))
 
 def selectedImpacts(numbers=None):
-    """[(number, position, direction)] of the impacts to draw (all if numbers is None)"""
+    """[(number, position in the FEM frame, direction in the lab convention)]
+    of the impacts to draw (all if numbers is None)"""
     numbers = range(1, len(impacts) + 1) if numbers is None else numbers
-    return [(n, toGlobal(*impacts[n - 1][:2]), impacts[n - 1][2]) for n in numbers]
-
-def viewDepth(a, b):
-    """
-    (axis, sign) of the direction pointing towards the viewer in the 2D view with
-    horizontal axis a and vertical axis b (right-handed: depth = a x b).
-    top view (x, y): +z ; side view (x, z): -y ; front view (y, z): +x
-    """
-    c = 3 - a - b
-    return c, (1 if (a, b, c) in ((0, 1, 2), (1, 2, 0), (2, 0, 1)) else -1)
+    return [(n, toFuselageFrame(toGlobal(*impacts[n - 1][:2])), impacts[n - 1][2]) for n in numbers]
 
 def groupByPosition(points, axes, depth=None):
     """
@@ -371,7 +390,7 @@ def save(fig, tag, view):
 # ---------------------------------------------------------------- Plots
 def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
     """
-    3D (trimetric) view. numbers: impact points to draw (all if None).
+    3D (trimetric) view, in the FEM frame. numbers: impact points to draw (all if None).
     point_scale: size factor of the markers (diameter).
     label_scale: size factor of the labels (points, accelerometers, axis labels and ticks).
     """
@@ -404,7 +423,7 @@ def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1
     # accelerometers: label offset from the point (in the projected plane, after the view
     # is set) and linked to it by a thin line, so that it never hides the point
     for i, (name, frac) in enumerate(accels):
-        p = toGlobal(name, frac)
+        p = toFuselageFrame(toGlobal(name, frac))
         ax.scatter(*p, color=ACC_COLOR, s=S_ACC * point_scale**2, marker='s', edgecolors='k',
                    linewidths=0.6, depthshade=False)
         x2, y2, _ = proj3d.proj_transform(*p, proj)
@@ -427,37 +446,38 @@ def plotStructure(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1
 
 def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
     """
-    Top, side and front views. numbers: impact points to draw (all if None).
+    Top, side and front views, in the FEM frame. numbers: impact points to draw (all if None).
     point_scale: size factor of the markers (diameter).
     label_scale: size factor of the labels (points, accelerometers, axis labels and ticks).
     """
     points = selectedImpacts(numbers)
     lo, hi = bounds()
     figs = []
-    for view, a, b, size in VIEWS_2D:
+    for view, a, b, size, inv_a, inv_b, depth in VIEWS_2D:
         fig, ax = plt.subplots(figsize=size)
-        for name, (origin, sz) in elements.items():
+        for name in elements:
+            origin, sz = femBox(name)
             ax.add_patch(Rectangle((origin[a], origin[b]), sz[a], sz[b],
                                    facecolor=to_rgba('lightsteelblue', FACE_ALPHA),
                                    edgecolor='k', lw=LW_EDGE))
 
-        groups = groupByPosition(points, (a, b), depth=viewDepth(a, b))
+        groups = groupByPosition(points, (a, b), depth=depth)
         for pos, nums, dirs, _ in groups:
             for s, d in zip(ringSizes(len(dirs), S_POINT_2D * point_scale**2), dirs):
                 ax.scatter(*pos, s=s, color=COLORS[d], edgecolors='k', linewidths=0.3, zorder=3)
         for pos, nums in (labelClusters(groups) if labels else []):
             # label on the outer side of its element (e.g. trailing edge points to the
             # left, leading edge points to the right), so that neighbours do not collide
-            origin, sz = elements[impacts[nums[0] - 1][0]]
-            left = pos[0] < origin[a] + sz[a] / 2 - 1e-6
+            origin, sz = femBox(impacts[nums[0] - 1][0])
+            sgn = -1 if inv_a else 1     # "left" is meant on the page, not in data coordinates
+            left = sgn * (pos[0] - (origin[a] + sz[a] / 2)) < -1e-6
             below = (view, min(nums)) in LABELS_BELOW
             drawLabel(ax, pos, nums, FONT_POINTS[view] * label_scale, left=left, below=below)
 
         for i, (name, frac) in enumerate(accels):
-            p = toGlobal(name, frac)
+            p = toFuselageFrame(toGlobal(name, frac))
             ax.scatter(p[a], p[b], color=ACC_COLOR, marker='s', s=S_ACC_2D * point_scale**2,
-                       edgecolors='k',
-                       linewidths=0.6, zorder=5)
+                       edgecolors='k', linewidths=0.6, zorder=5)
             offset, va = ACC_LABEL_POS[view]
             ax.annotate(accLabel(i), (p[a], p[b]), xytext=offset, textcoords='offset points',
                         ha='right', va=va, fontsize=FONT_ACC_2D * label_scale,
@@ -466,6 +486,10 @@ def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
 
         ax.set_xlim(lo[a] - 0.05, hi[a] + 0.05)
         ax.set_ylim(lo[b] - 0.05, hi[b] + 0.05)
+        if inv_a:
+            ax.invert_xaxis()
+        if inv_b:
+            ax.invert_yaxis()
         ax.set_aspect('equal')
         ax.set_xlabel(AXIS_LABELS[a], fontsize=FONT_AXIS * label_scale)
         ax.set_ylabel(AXIS_LABELS[b], fontsize=FONT_AXIS * label_scale)
@@ -486,13 +510,6 @@ def plotViews(tag, numbers=None, labels=True, point_scale=1.0, label_scale=1.0):
     return figs
         
 # ---------------------------------------------------------------- Export
-def toFuselageFrame(p):
-    """Convert a point (x, y, z) from the script frame to the requested frame:
-    origin at the rear-bottom-middle of the fuselage, X towards the right wing,
-    Y from rear to front (longitudinal), Z upwards."""
-    x, y, z = p
-    return np.array([-y, x, z + h_fus / 2])
-
 def getPoints():
     """Return (ins, outs), two arrays whose rows are [Index, X, Y, Z] in meters.
     ins  : impact points 1 to 75 (inputs)
@@ -504,8 +521,8 @@ def getPoints():
                      for i, (name, frac) in enumerate(accels)])
     return ins, outs
 
-# Impact direction (script frame) -> unit vector in the fuselage frame
-# (X: right wing, Y: rear -> front, Z: up). A '-y' impact in the script
+# Impact direction (lab frame) -> unit vector in the fuselage frame
+# (X: right wing, Y: rear -> front, Z: up). A '-y' impact in the lab
 # frame points towards +X, a '-x' impact towards -Y, etc.
 # Note: this is to change from the coordinate system we used in the lab
 # to the coordinate system in NX. 

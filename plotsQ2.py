@@ -89,7 +89,7 @@ def plotMMIF(f, MMIF, troughsMMIF):
     ax.set_xlabel("Frequency $f$ (Hz)")
     ax.set_ylabel("MMIF (-)")
     ax.set_box_aspect(1/3)
-    ax.set_xlim(0, 20)
+    ax.set_xlim(0, 200)
     ax.set_ylim(0, 1)
     
     ax.scatter(f[troughsMMIF], MMIF[troughsMMIF], color="red", s=20, zorder=3)
